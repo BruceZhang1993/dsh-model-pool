@@ -7,6 +7,16 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Release publishing now uses npm **Trusted Publishing** (OIDC) instead of an `NPM_TOKEN`
+  secret: the workflow declares `id-token: write`, upgrades npm to a Trusted-Publishing
+  capable version, and authenticates the publish with a short-lived OIDC credential plus a
+  provenance attestation.
+- Documented the one-time trusted-publisher setup, the first-publish exception (npm requires
+  the package to exist before a trusted publisher can be configured — `0.1.0` was
+  bootstrapped with a one-off token) and how to publish an existing tag without moving it.
+
 ## [0.1.0] - 2026-11-03
 
 First public release. `dsh-model-pool` aggregates every registered provider's models into

@@ -3,26 +3,49 @@
 Publishing is tag-driven. `package.json` holds the single source of truth for the version,
 and the git tag `vX.Y.Z` must match it exactly. Pushing a `v*` tag runs
 `.github/workflows/release.yml`, which verifies the tag against `package.json`, publishes to
-npm with provenance, and creates the GitHub Release. The normal flow has no manual publish
-step; the same workflow can also be dispatched manually with an existing tag when that tag was
-pushed before npm was configured.
+npm with **Trusted Publishing** (OIDC) and provenance, and creates the GitHub Release. The
+same workflow can be dispatched manually with an existing tag.
 
-## One-time maintainer setup
+## Trusted Publishing (no npm token)
 
-1. **Create an npm token.** On npmjs.com → Access Tokens → Generate New Token →
-   *Granular Access Token*. Give it *Read and write* access to the `dsh-model-pool` package
-   (or to all packages, if you prefer) and allow publishing. Copy the token once — npm will
-   not show it again.
-2. **Store it as `NPM_TOKEN`.** GitHub repo → Settings → Secrets and variables → Actions →
-   New repository secret, name `NPM_TOKEN`, value the token from step 1. The release
-   workflow authenticates with it against `registry.npmjs.org`.
-3. **Check `repository` in `package.json`.** It must point at
-   `github.com/BruceZhang1993/dsh-model-pool`. npm provenance binds the published artifact to
-   that repository and to the workflow run that built it; a wrong or missing URL weakens the
-   attestation.
-4. **Leave the workflow permissions alone.** It needs `contents: write` to create the GitHub
-   release and `id-token: write` for the OIDC token provenance is generated from. Both are
-   already declared in `release.yml`.
+Releases authenticate with **Trusted Publishing**: the workflow declares `id-token: write`,
+the npm CLI — upgraded by the workflow to a version that supports OIDC — detects the GitHub
+Actions environment, exchanges the OIDC token for a short-lived npm credential, and publishes.
+There is no `NPM_TOKEN` secret in this repository and CI needs none. npm signs a provenance
+attestation that points back to the workflow run.
+
+Two reasons this is the setup to keep:
+
+- Long-lived tokens can leak, sit in a secret, and need rotation; OIDC credentials exist only
+  for the duration of one job.
+- npm is retiring bypass-2FA tokens for direct publishing in **January 2027**, so token-based
+  CI publishing has a known end date.
+
+### One-time setup
+
+A trusted publisher can only be configured **after the package exists on npm**, which is why
+`0.1.0` was bootstrapped with a one-off token publish. Once the package exists, configure the
+relationship once:
+
+1. Open the package's access settings:
+   <https://www.npmjs.com/package/dsh-model-pool/access>
+2. Under **Trusted Publisher**, choose **GitHub Actions** and fill in:
+   - **Organization or user**: `BruceZhang1993`
+   - **Repository**: `dsh-model-pool`
+   - **Workflow filename**: `release.yml` (the filename only, not the path)
+   - **Environment name**: leave empty
+   - **Allowed actions**: allow `npm publish` (optionally also `npm stage publish`)
+3. Save.
+
+Or from the CLI (npm >= 11.15; it prompts for interactive 2FA):
+
+```sh
+npm trust github dsh-model-pool --repo BruceZhang1993/dsh-model-pool \
+  --file release.yml --allow-publish
+npm trust list dsh-model-pool   # verify the configuration
+```
+
+Nothing else has to be stored: no secret to add, rotate or revoke for CI.
 
 ## Cut a release
 
@@ -61,57 +84,67 @@ by rewriting history.
 names one:
 
 1. Checks out the tagged commit and sets up Node.js.
-2. Reads the version from `package.json` and compares it to the tag (`vX.Y.Z` → `X.Y.Z`),
+2. Upgrades npm to a Trusted-Publishing-capable version (>= 11.5.1).
+3. Reads the version from `package.json` and compares it to the tag (`vX.Y.Z` → `X.Y.Z`),
    and requires an **annotated** tag. A mismatch or a lightweight tag fails the run
    **before** anything is published.
-3. Runs `npm publish --access public --provenance`, authenticating with the `NPM_TOKEN`
-   secret against `registry.npmjs.org`. Provenance works because the job has `id-token:
-   write`.
-4. Creates the GitHub release for that tag with `gh release create --title --generate-notes
-   --verify-tag`.
+4. Runs `npm publish --access public --provenance`. The publish authenticates through the
+   workflow's OIDC token (`id-token: write`), not a token secret; npm attaches the
+   provenance attestation. A version that is already on npm is skipped.
+5. Creates the GitHub release for that tag with `gh release create --title --generate-notes
+   --verify-tag`; an existing release keeps its notes.
 
 One tag therefore produces two artifacts that must agree: `dsh-model-pool@X.Y.Z` on npm with
-a provenance attestation, and a GitHub release on `vX.Y.Z` with generated notes.
+a provenance attestation, and a GitHub release on `vX.Y.Z`.
 
-If the `NPM_TOKEN` secret is missing, step 3 is skipped with a warning annotation and the run
-still succeeds, so the tag and the GitHub release exist even before npm is configured. Add the
-secret and publish that tag with a manual dispatch (below). Steps 3 and 4 are idempotent — a
-version already on npm is skipped and an existing release keeps its notes — so re-running a
-release is always safe.
+If the trust relationship is missing or misconfigured, step 4 fails before anything reaches
+npm. Fix the configuration on npmjs.com, then dispatch the workflow with that tag again —
+both the publish and the release steps are idempotent, so repeating a release is safe.
 
 ## Publish an existing tag
 
-A tag pushed before the `NPM_TOKEN` secret existed already has its GitHub release, but its
-run skipped the npm publish. After storing the secret, dispatch the same workflow with that
-tag:
+A tag whose release run failed — or that was pushed before Trusted Publishing was configured
+— can be published without moving the tag:
 
 ```sh
-gh secret set NPM_TOKEN   # paste the token when prompted
-gh workflow run release.yml --ref master -f tag=v0.1.0
+gh workflow run release.yml --repo BruceZhang1993/dsh-model-pool --ref master -f tag=v0.1.0
 gh run watch
 ```
 
 The dispatch checks out `v0.1.0`, verifies it against `package.json`, publishes with
-provenance, and leaves the existing release and its notes untouched.
+provenance, and leaves an existing release and its notes untouched. No secret setup is
+involved.
 
 ## Manual fallback
 
-If GitHub Actions is unavailable, or a maintainer must publish from a laptop:
+If GitHub Actions is unavailable and a maintainer must publish from a laptop, interactive 2FA
+is required. This produces no provenance attestation, so the tag-driven path is the one to
+prefer:
 
 ```sh
 # from a clean checkout of the tagged commit
 git checkout vX.Y.Z
 npm test
 npm run check
-npm publish --access public
+npm login                    # interactive browser/2FA login
+npm publish --access public --otp <six digit code>
 ```
 
-That publishes without provenance — the attestation comes from the workflow's OIDC token, so
-the tag-driven path is the one to prefer. Then create the release yourself:
+Then create the release yourself:
 
 ```sh
 gh release create vX.Y.Z --title vX.Y.Z --generate-notes --verify-tag
 ```
+
+## Verify a published release
+
+```sh
+npm view dsh-model-pool version dist-tags      # published version + latest tag
+npm audit signatures --prefix <scratch dir>    # verifies registry signatures and provenance
+```
+
+The provenance statement is also visible from the npm package page and at
+<https://registry.npmjs.org/-/npm/v1/attestations/dsh-model-pool@VERSION>.
 
 ## Pre-flight checklist
 
@@ -123,6 +156,7 @@ gh release create vX.Y.Z --title vX.Y.Z --generate-notes --verify-tag
   (`package.json` `files` controls this list).
 - `CHANGELOG.md` has a dated entry for the version.
 - The tag matches `package.json` exactly, and that version is not already on npm.
+- The trusted publisher for `release.yml` is still configured (npm package → Access).
 
 There are no runtime dependencies, so no install step is needed before publishing.
 

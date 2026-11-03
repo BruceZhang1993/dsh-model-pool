@@ -1,39 +1,38 @@
 # ---------------------------------------------------------------------------
-# Release: publish dsh-model-pool to npm and create / keep the matching GitHub
-# release.
+# Release: publish dsh-model-pool to npm with Trusted Publishing (OIDC) and
+# create / keep the matching GitHub release.
+#
+# No long-lived npm token is involved: the job declares `id-token: write`, and
+# npm CLI detects the GitHub Actions OIDC environment, exchanges the OIDC token
+# for a short-lived npm credential, and attaches a provenance attestation.
+#
+# One-time setup (already done for this repository's first release):
+#   The very first publish cannot use Trusted Publishing — npm requires the
+#   package to exist before a trusted publisher can be configured, so 0.1.0
+#   was bootstrapped with a granular token. Once the package exists, configure
+#   the trust relationship once on npmjs.com:
+#
+#     Package -> Settings -> Trusted Publisher -> GitHub Actions
+#       Organization or user: BruceZhang1993
+#       Repository:           dsh-model-pool
+#       Workflow filename:    release.yml
+#       Allowed actions:      npm publish  (optionally npm stage publish)
+#
+#   ...or with the CLI (npm >= 11.15, prompts for interactive 2FA):
+#
+#     npm trust github dsh-model-pool --repo BruceZhang1993/dsh-model-pool \
+#       --file release.yml --allow-publish
+#
+#   After that no token secret is needed. See docs/releasing.md.
 #
 # Two ways in:
 #   * push an annotated tag vX.Y.Z  (the normal flow), or
-#   * run this workflow manually and pass the existing tag (e.g. v0.1.0) — for
-#     publishing a tag whose run skipped the npm step because NPM_TOKEN was not
-#     configured yet.
+#   * run this workflow manually and pass the existing tag — for republishing
+#     a tag, or retrying a release whose publish failed.
 #
 # Both paths run only for a tag whose name is v<version> and matches `version`
 # in package.json exactly. Ordinary pushes and pull requests never publish.
-#
-# One-time setup (repository -> Settings -> Secrets and variables -> Actions):
-#
-#   NPM_TOKEN (required to publish)
-#     An npm Granular Access Token with "Packages and scopes: Read and write"
-#     permission for dsh-model-pool (or an npm Automation token), allowed to
-#     publish. Create it at https://www.npmjs.com/settings/~/tokens and add it
-#     as the repository secret NPM_TOKEN.
-#
-#     Without the secret the publish step is skipped with a warning and the
-#     GitHub release is still created; add the secret and re-run this workflow
-#     (manually, with the tag) to publish the version the tag points at.
-#
-#   GITHUB_TOKEN
-#     Provided by GitHub automatically. The `contents: write` permission
-#     declared below is enough for the release step.
-#
-# Provenance (`npm publish --provenance`) requires `id-token: write`, declared
-# below, and attaches a Sigstore attestation that points back to this workflow
-# run. The package is public (publishConfig in package.json), so provenance is
-# accepted.
-#
-# Both the publish and the release steps are idempotent: re-running a tag never
-# fails because the version or the release already exists.
+# The publish and release steps are idempotent, so re-running a tag is safe.
 #
 # Release checklist:
 #   1. Bump `version` in package.json and update CHANGELOG.md; merge to master.
@@ -68,7 +67,6 @@ jobs:
     timeout-minutes: 10
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
-      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
       - name: Check out the release tag
         uses: actions/checkout@v7
@@ -84,6 +82,13 @@ jobs:
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
+
+      # Trusted Publishing needs npm >= 11.5.1; the npm bundled with Node is
+      # older, so upgrade it before publishing.
+      - name: Upgrade npm (Trusted Publishing needs >= 11.5.1)
+        run: |
+          npm install -g npm@latest
+          npm --version
 
       # Gates: the tag must be annotated and must name exactly the package.json
       # version, so neither a lightweight tag nor a stale/typo'd tag can publish
@@ -103,17 +108,10 @@ jobs:
           fi
           echo "Annotated tag $RELEASE_TAG matches package.json version $VERSION."
 
-      # A repository without the secret still gets its tag and release. The
-      # warning names the exact version, so adding the secret and dispatching
-      # this workflow with the tag publishes it.
-      - name: Check npm credentials
-        if: env.NODE_AUTH_TOKEN == ''
-        run: |
-          VERSION="$(node -p "require('./package.json').version")"
-          echo "::warning::NPM_TOKEN is not configured; skipping the npm publish of dsh-model-pool@$VERSION. Add the NPM_TOKEN repository secret and run the Release workflow with tag '$RELEASE_TAG' to publish."
-
-      - name: Publish to npm
-        if: env.NODE_AUTH_TOKEN != ''
+      # `npm publish` authenticates through the OIDC token from this workflow
+      # run (the OIDC exchange is why id-token: write is declared). No
+      # NPM_TOKEN secret is read. The idempotency check keeps re-runs safe.
+      - name: Publish to npm (trusted publishing, with provenance)
         run: |
           VERSION="$(node -p "require('./package.json').version")"
           if npm view "dsh-model-pool@$VERSION" version >/dev/null 2>&1; then
