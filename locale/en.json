@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Model Pool",
+    "description": "Aggregates every registered provider's models into one model pool: pick a pooled model once and a configurable strategy (priority, round-robin, weighted random, least used, fastest, cheapest) routes each call to a concrete provider, with thinking-depth selection, failover and unavailable-route markers. A peak/idle policy can also rank providers differently inside and outside working hours. The Chinese statutory holiday calendar is fetched from a maintained public dataset and cached automatically — no dates are ever entered by hand."
+  },
+  "nav": "Model Pool"
+}

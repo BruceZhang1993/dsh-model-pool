@@ -1,0 +1,15 @@
+# dsh-model-pool — DSH bundle patch.
+#
+# Inserts the Host half. The pool's preference is written back into this row's
+# `config` by the Settings page through the ordinary `settings.mutate` path,
+# e.g.
+#
+#   config:
+#     strategy: least-used
+#     fallback: true
+#     cooldownMs: 60000
+#
+# Every field is volatile, so edits apply to the running Host without a restart.
+- insert:
+    - id: model-pool
+      name: dsh-model-pool
