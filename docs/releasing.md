@@ -71,6 +71,11 @@ by rewriting history.
 One tag therefore produces two artifacts that must agree: `dsh-model-pool@X.Y.Z` on npm with
 a provenance attestation, and a GitHub release on `vX.Y.Z` with generated notes.
 
+If the `NPM_TOKEN` secret is missing, step 3 is skipped with a warning annotation and the run
+still succeeds, so the tag and the GitHub release exist even before npm is configured. Add the
+secret and re-run the workflow to publish that version — nothing has been published yet, so
+the re-run is safe.
+
 ## Manual fallback
 
 If GitHub Actions is unavailable, or a maintainer must publish from a laptop:

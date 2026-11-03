@@ -65,6 +65,10 @@ git push origin v0.2.0
 因此一个 tag 产生两个必须一致的产物：npm 上带 provenance 证明的
 `dsh-model-pool@X.Y.Z`，以及仓库里 `vX.Y.Z` 上带自动生成说明的 GitHub release。
 
+如果缺少 `NPM_TOKEN` secret，第 3 步会被跳过并给出警告注释，运行仍算成功 —— 因此即使
+还没配置 npm，tag 和 GitHub release 也已经存在。补上 secret 后重新运行该工作流即可发布
+这个版本：此时尚未发布任何内容，重跑是安全的。
+
 ## 手工兜底
 
 如果 GitHub Actions 不可用，或维护者必须从本机发布：

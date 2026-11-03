@@ -7,12 +7,15 @@
 #
 # One-time setup (repository -> Settings -> Secrets and variables -> Actions):
 #
-#   NPM_TOKEN (required)
+#   NPM_TOKEN (required to publish)
 #     An npm Granular Access Token with "Packages and scopes: Read and write"
 #     permission for dsh-model-pool (or an npm Automation token), allowed to
 #     publish. Create it at https://www.npmjs.com/settings/~/tokens and add it
-#     as the repository secret NPM_TOKEN. The workflow exposes it to npm as
-#     NODE_AUTH_TOKEN only for the publish step; it is never committed.
+#     as the repository secret NPM_TOKEN.
+#
+#     Without the secret the publish step is skipped with a warning and the
+#     GitHub release is still created; add the secret and re-run this workflow
+#     to publish the version the tag points at.
 #
 #   GITHUB_TOKEN
 #     Provided by GitHub automatically. The `contents: write` permission
@@ -48,6 +51,8 @@ jobs:
     name: Publish ${{ github.ref_name }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -81,9 +86,17 @@ jobs:
           fi
           echo "Annotated tag $TAG matches package.json version $VERSION."
 
+      # A repository without the secret still gets its tag and release. The
+      # warning names the exact version, so adding the secret and re-running the
+      # workflow publishes it.
+      - name: Check npm credentials
+        if: env.NODE_AUTH_TOKEN == ''
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          echo "::warning::NPM_TOKEN is not configured; skipping the npm publish of dsh-model-pool@$VERSION. Add the NPM_TOKEN repository secret and re-run this workflow to publish."
+
       - name: Publish to npm
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        if: env.NODE_AUTH_TOKEN != ''
         run: npm publish --access public --provenance
 
       - name: Create GitHub release
