@@ -7,6 +7,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-03
+
+Release pipeline only — the plugin's behaviour is unchanged from 0.1.0.
+
 ### Changed
 
 - Release publishing now uses npm **Trusted Publishing** (OIDC) instead of an `NPM_TOKEN`

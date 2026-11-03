@@ -1,6 +1,6 @@
 {
   "name": "dsh-model-pool",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Aggregate every registered provider's models into one model pool: pick a pooled model once and let a configurable strategy route each call to a concrete provider, with thinking-depth selection and unavailable-route markers.",
   "type": "module",
   "license": "MIT",
