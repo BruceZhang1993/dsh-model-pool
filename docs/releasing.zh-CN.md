@@ -3,7 +3,8 @@
 发布由 tag 驱动。`package.json` 中的版本是唯一事实来源，git tag `vX.Y.Z` 必须与它完全
 一致。推送 `v*` tag 会运行 `.github/workflows/release.yml`，它会校验 tag 与
 `package.json` 是否一致、带 provenance 发布到 npm，并创建 GitHub Release。正常流程中
-没有手工发布步骤。
+没有手工发布步骤；同一个工作流也可以用已有 tag 手动触发，用于在 npm 配置之前就已推送
+的 tag。
 
 ## 维护者一次性设置
 
@@ -52,7 +53,7 @@ git push origin v0.2.0
 
 ## 工作流做了什么
 
-`.github/workflows/release.yml` 在推送任意 `v*` tag 时运行：
+`.github/workflows/release.yml` 在推送任意 `v*` tag 时运行，也可以手动触发并指定一个 tag：
 
 1. 检出被 tag 的提交并设置 Node.js。
 2. 读取 `package.json` 的版本并与 tag 比较（`vX.Y.Z` → `X.Y.Z`），且要求使用**附注**
@@ -66,8 +67,23 @@ git push origin v0.2.0
 `dsh-model-pool@X.Y.Z`，以及仓库里 `vX.Y.Z` 上带自动生成说明的 GitHub release。
 
 如果缺少 `NPM_TOKEN` secret，第 3 步会被跳过并给出警告注释，运行仍算成功 —— 因此即使
-还没配置 npm，tag 和 GitHub release 也已经存在。补上 secret 后重新运行该工作流即可发布
-这个版本：此时尚未发布任何内容，重跑是安全的。
+还没配置 npm，tag 和 GitHub release 也已经存在。补上 secret 后用手动触发（见下）发布该
+tag。第 3、4 步都是幂等的 —— 已在 npm 上的版本会跳过，已存在的 release 会保留原有说明 ——
+所以重复运行发布流程始终是安全的。
+
+## 发布已有 tag
+
+在 `NPM_TOKEN` secret 存在之前推送的 tag 已经有 GitHub release，但那次运行跳过了 npm
+发布。存好 secret 后，用该 tag 手动触发同一个工作流：
+
+```sh
+gh secret set NPM_TOKEN   # 按提示粘贴 token
+gh workflow run release.yml --ref master -f tag=v0.1.0
+gh run watch
+```
+
+这次触发会检出 `v0.1.0`、用 `package.json` 校验它、带 provenance 发布，并保持已有
+release 及其说明不变。
 
 ## 手工兜底
 

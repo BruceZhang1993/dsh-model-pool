@@ -4,7 +4,8 @@ Publishing is tag-driven. `package.json` holds the single source of truth for th
 and the git tag `vX.Y.Z` must match it exactly. Pushing a `v*` tag runs
 `.github/workflows/release.yml`, which verifies the tag against `package.json`, publishes to
 npm with provenance, and creates the GitHub Release. The normal flow has no manual publish
-step.
+step; the same workflow can also be dispatched manually with an existing tag when that tag was
+pushed before npm was configured.
 
 ## One-time maintainer setup
 
@@ -56,7 +57,8 @@ by rewriting history.
 
 ## What the workflow does
 
-`.github/workflows/release.yml` runs on `push` of any `v*` tag:
+`.github/workflows/release.yml` runs on `push` of any `v*` tag, or on a manual dispatch that
+names one:
 
 1. Checks out the tagged commit and sets up Node.js.
 2. Reads the version from `package.json` and compares it to the tag (`vX.Y.Z` → `X.Y.Z`),
@@ -73,8 +75,24 @@ a provenance attestation, and a GitHub release on `vX.Y.Z` with generated notes.
 
 If the `NPM_TOKEN` secret is missing, step 3 is skipped with a warning annotation and the run
 still succeeds, so the tag and the GitHub release exist even before npm is configured. Add the
-secret and re-run the workflow to publish that version — nothing has been published yet, so
-the re-run is safe.
+secret and publish that tag with a manual dispatch (below). Steps 3 and 4 are idempotent — a
+version already on npm is skipped and an existing release keeps its notes — so re-running a
+release is always safe.
+
+## Publish an existing tag
+
+A tag pushed before the `NPM_TOKEN` secret existed already has its GitHub release, but its
+run skipped the npm publish. After storing the secret, dispatch the same workflow with that
+tag:
+
+```sh
+gh secret set NPM_TOKEN   # paste the token when prompted
+gh workflow run release.yml --ref master -f tag=v0.1.0
+gh run watch
+```
+
+The dispatch checks out `v0.1.0`, verifies it against `package.json`, publishes with
+provenance, and leaves the existing release and its notes untouched.
 
 ## Manual fallback
 
