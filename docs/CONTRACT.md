@@ -538,7 +538,7 @@ controls; no `require()` of Harness client packages; localized copy via `ctx.loc
 ## 7. Verification plan
 
 1. `node --test test/*.test.mjs` green.
-2. `node --check index.js client.js lib/*.js`.
+2. `npm run check`.
 3. `plugin_manager install_bundle` → `application: applied`.
 4. `cordis_inspect_query host Service.listService {"service":"llm"}` still answers;
    `listProviders()` includes `model-pool`.

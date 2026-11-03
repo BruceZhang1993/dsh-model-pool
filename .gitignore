@@ -1,0 +1,17 @@
+# Dependencies (the plugin itself has none; peer deps come from DSH)
+node_modules/
+
+# Packed tarballs from `npm pack`
+*.tgz
+
+# Local npm cache used by scripts
+.npm-cache/
+
+# Local DSH profile / runtime state
+.ps.json
+
+# OS noise
+.DS_Store
+
+# npm logs
+npm-debug.log*

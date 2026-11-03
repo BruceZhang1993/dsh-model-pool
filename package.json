@@ -1,0 +1,79 @@
+{
+  "name": "dsh-model-pool",
+  "version": "0.1.0",
+  "description": "Aggregate every registered provider's models into one model pool: pick a pooled model once and let a configurable strategy route each call to a concrete provider, with thinking-depth selection and unavailable-route markers.",
+  "type": "module",
+  "license": "MIT",
+  "author": {
+    "name": "Bruce Zhang",
+    "email": "zttt183525594@gmail.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BruceZhang1993/dsh-model-pool.git"
+  },
+  "bugs": {
+    "url": "https://github.com/BruceZhang1993/dsh-model-pool/issues"
+  },
+  "homepage": "https://github.com/BruceZhang1993/dsh-model-pool#readme",
+  "engines": {
+    "node": ">=20"
+  },
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib/*.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "README.zh-CN.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "docs/installation*.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "for f in index.js client.js lib/*.js; do node --check \"$f\" || exit 1; done"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "model-pool",
+    "llm-router",
+    "provider-routing",
+    "failover",
+    "load-balancing",
+    "thinking-depth",
+    "holiday-calendar"
+  ],
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-llm": ">=0.2.0-rc.2 <0.3.0-0",
+    "@deepseek-ai/schemastery": "~3.18.5"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  }
+}

@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Node ${{ matrix.node-version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [20, 22]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      # No install step on purpose: dsh-model-pool has zero runtime dependencies
+      # and no devDependencies. The only peerDependencies (@deepseek-ai/dsh-llm
+      # and @deepseek-ai/schemastery) are supplied by the DSH host at runtime.
+
+      - name: Syntax check (index.js, client.js, lib/*.js)
+        run: npm run check
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Verify npm package contents
+        if: matrix.node-version == 22
+        run: |
+          npm pack --dry-run --json > "$RUNNER_TEMP/pack.json"
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const parsed = JSON.parse(
+              readFileSync(process.env.RUNNER_TEMP + "/pack.json", "utf8"),
+            );
+            // npm 10 prints an array of pack results; npm 12 an object keyed by spec.
+            const entries = Array.isArray(parsed) ? parsed : Object.values(parsed);
+            const paths = entries.flatMap((entry) =>
+              (entry.files ?? []).map((file) => file.path),
+            );
+            if (paths.length === 0) {
+              console.error("npm pack produced an empty file list.");
+              process.exit(1);
+            }
+            const required = [
+              "index.js",
+              "client.js",
+              "cordis.patch.yml",
+              "icon.svg",
+              "LICENSE",
+              "README.md",
+              "README.zh-CN.md",
+              "CHANGELOG.md",
+            ];
+            const missing = required.filter((path) => !paths.includes(path));
+            if (!paths.some((path) => /^lib\/.+\.js$/.test(path))) missing.push("lib/*.js");
+            if (!paths.some((path) => /^locale\/.+\.json$/.test(path))) missing.push("locale/*.json");
+            if (!paths.some((path) => /^docs\/installation.*\.md$/.test(path))) missing.push("docs/installation*.md");
+            if (missing.length > 0) {
+              console.error("npm package is missing required files: " + missing.join(", "));
+              process.exit(1);
+            }
+            console.log(
+              "npm package contains " + paths.length +
+                " files, including the READMEs and both halves of the bundle:",
+            );
+            for (const path of paths) console.log("  " + path);
+          '
