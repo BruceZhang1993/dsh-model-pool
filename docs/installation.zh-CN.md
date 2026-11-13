@@ -6,7 +6,7 @@
 相符的安装路径，重启，插件即可生效。
 
 - 包：[npm 上的 `dsh-model-pool`](https://www.npmjs.com/package/dsh-model-pool)
-  （registry.npmjs.org，当前版本 `0.1.0`，MIT）。
+  （registry.npmjs.org，当前版本 `0.2.0`，MIT）。
 - 源码：[github.com/BruceZhang1993/dsh-model-pool](https://github.com/BruceZhang1993/dsh-model-pool)。
 - DeepSeek Harness：[github.com/deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)。
 
@@ -26,7 +26,7 @@
 3. 安装，然后**重启 DSH 桌面版**。
 
 插件管理器从 npm 解析这个包，因此不需要选择路径或 tarball。要安装特定版本时，在同
-一个对话框里选择 `0.1.0` 即可（前提是管理器提供版本选择）。
+一个对话框里选择 `0.2.0` 即可（前提是管理器提供版本选择）。
 
 ## CLI profile
 
@@ -38,7 +38,7 @@
 dsh plugin --profile web add dsh-model-pool
 
 # pin the current release
-dsh plugin --profile web add dsh-model-pool@0.1.0
+dsh plugin --profile web add dsh-model-pool@0.2.0
 ```
 
 底层发生的事情：`dsh plugin` 在 profile 目录内委托给 pnpm，因此包会进入该 profile 的

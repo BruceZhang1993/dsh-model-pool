@@ -26,10 +26,25 @@ import {
   describePeriod,
   wallClock,
 } from './lib/peak.js';
+import { createRefresher } from './lib/refresh.js';
 import { STRATEGIES } from './lib/strategies.js';
 
 /** HTTP prefix the browser half reads its state from. */
 const API_PREFIX = '/api/model-pool';
+
+/**
+ * Delays before a partial catalog read is retried, in order.
+ *
+ * Losing a provider at startup is usually transient: its plugin has registered
+ * the route but the remote model directory is not reachable yet, so one
+ * `listModels` call rejects and `readPoolSnapshot` files that provider under
+ * `failures`. Dropping it until the next adapter event is exactly the "missing
+ * provider" report, so the pool re-reads after a short, bounded series of delays.
+ * The budget restarts when a read comes back complete, and exhausting it leaves
+ * the failure visible in `/state` for a manual refresh rather than retrying a
+ * genuinely broken route forever.
+ */
+const RETRY_DELAYS_MS = [500, 1500, 4000];
 
 /**
  * Pool configuration. Every editable field is volatile: Settings writes reach
@@ -405,8 +420,13 @@ export function apply(ctx, config) {
   const health = new HealthRegistry();
   /** Latest successful pool snapshot; `null` until the first successful read. */
   let snapshot = { providerId: '', providerName: '', models: [], failures: [], takenAt: 0 };
-  /** Serializes refreshes so concurrent reads cannot interleave. */
-  let refreshing;
+  /** Why the next catalog read runs; a merged refresh reports the newest request. */
+  let refreshReason = 'background';
+  /** Pending failure-retry timer, and how much of RETRY_DELAYS_MS it has spent. */
+  let retryTimer;
+  let retryAttempt = 0;
+  /** Set by the provider-route disposer so an in-flight read cannot arm a timer. */
+  let routeDisposed = false;
 
   // One calendar for the process. Routing reads its in-memory sets, so a routing
   // decision never waits on the network; `refresh()` is the only code that does I/O.
@@ -504,27 +524,94 @@ export function apply(ctx, config) {
   };
   const currentSnapshot = () => snapshot;
 
+  /** Drop a pending failure retry and forget the spent budget. */
+  function clearRetry() {
+    if (retryTimer !== undefined) {
+      clearTimeout(retryTimer);
+      retryTimer = undefined;
+    }
+  }
+
+  /**
+   * Arm the bounded retry that covers a partial catalog read.
+   *
+   * Called after every pass, because the interesting moment is "the pass finished
+   * and some provider is still missing". A complete pass ends the incident and
+   * resets the budget; a partial one clears any older timer (only one retry may be
+   * pending) and schedules the next delay. A retry goes through `refresh('retry')`
+   * so it obeys the same queue as every other request — never a parallel reader.
+   *
+   * @param {boolean} [readFailed] - the whole read threw, so even the previous
+   *   snapshot's failure list understates the problem; retry it too.
+   */
+  function scheduleFailureRetry(readFailed = false) {
+    if (routeDisposed) return;
+    if (!readFailed && snapshot.failures.length === 0) {
+      clearRetry();
+      retryAttempt = 0;
+      return;
+    }
+    if (retryAttempt >= RETRY_DELAYS_MS.length) return;
+    clearRetry();
+    const delay = RETRY_DELAYS_MS[retryAttempt];
+    retryAttempt += 1;
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined;
+      if (!routeDisposed) void refresh('retry');
+    }, delay);
+    // A pending retry must not keep the process alive at shutdown.
+    retryTimer.unref?.();
+  }
+
+  /**
+   * Read the live registry and apply the result to the pool snapshot.
+   *
+   * The queue may run this several times for one burst of requests; the reason
+   * named in a warning is the newest request's, because that is the event that
+   * made the final attempt necessary.
+   *
+   * A read failure is logged and swallowed: the previous snapshot keeps serving
+   * routed calls, and a missing first snapshot only means an empty picker until
+   * the next attempt. Per-provider failures do not throw — `readPoolSnapshot`
+   * files them under `snapshot.failures`, which is what the retry policy keys on.
+   *
+   * @returns {Promise<void>} settles after the snapshot (or the previous one) is in use.
+   */
+  const refresher = createRefresher(async () => {
+    const reason = refreshReason;
+    let readFailed = false;
+    try {
+      const cfg = currentConfig();
+      const { snapshot: next } = await readPoolSnapshot(ctx.llm, cfg, cfg.providerId);
+      snapshot = next;
+    } catch (error) {
+      readFailed = true;
+      ctx.logger?.warn?.('model-pool: catalog refresh failed (%s): %s', reason, error?.message ?? String(error));
+    } finally {
+      // Runs for both outcomes: a partial read files its failures on the snapshot,
+      // and a thrown read has no snapshot to file them on at all.
+      scheduleFailureRetry(readFailed);
+    }
+  });
+
   /**
    * Re-read the live registry into the pool snapshot.
-   * @param {string} reason - why the refresh ran, for the log line.
-   * @returns {Promise<object>} the snapshot in use.
+   *
+   * Requests are queued, never dropped: a request that arrives while a read is in
+   * flight buys one rerun, so a provider registered mid-read still lands in the
+   * snapshot. Every caller awaits the pass that covers its request.
+   *
+   * @param {string} [reason] - why the refresh ran, for the log line.
+   * @returns {Promise<void>} settles once the covering pass has applied its snapshot.
    */
-  async function refresh(reason) {
-    if (refreshing !== undefined) return refreshing;
-    const cfg = currentConfig();
-    refreshing = (async () => {
-      try {
-        const { snapshot: next } = await readPoolSnapshot(ctx.llm, cfg, cfg.providerId);
-        snapshot = next;
-        return snapshot;
-      } catch (error) {
-        ctx.logger?.warn?.('model-pool: catalog refresh failed (%s): %s', reason, error?.message ?? String(error));
-        return snapshot;
-      } finally {
-        refreshing = undefined;
-      }
-    })();
-    return refreshing;
+  function refresh(reason = 'background') {
+    refreshReason = reason;
+    // An explicit request means the world may have moved (a provider registered, a
+    // remote catalog was revised, the operator clicked refresh), so the failure
+    // retry gets a fresh budget. A retry itself must not reset it, or a provider
+    // that is durably unreadable would be retried forever.
+    if (reason !== 'retry') retryAttempt = 0;
+    return refresher.request();
   }
 
   const router = new Router({
@@ -537,19 +624,77 @@ export function apply(ctx, config) {
 
   // ── the virtual provider route ────────────────────────────────────────────
   const initial = currentConfig();
-  const adapter = new PoolAdapter(currentSnapshot, initial.providerId, initial.providerName);
+  // The adapter reports one context window per pool model. Resolving it through
+  // the router keeps that number on the provider the next call would actually
+  // start on — the cooldown gate, the peak ranking and the strategy all move —
+  // instead of freezing the smallest candidate's window at catalog time. The
+  // Host prices compaction pressure and draws the context meter from it, so a
+  // pool containing a 1M route must not compact at a 200K sibling's threshold.
+  // The runtime asks an `LlmAdapter` for more than window metadata, and it asks
+  // the registry for the image answers without an optional guard: omitting
+  // `imageRequestPricing` makes `dsh-token-meter.measure()` throw on every step,
+  // which silently disables pressure compaction and fails `/compact` outright.
+  // The pool therefore answers every adapter question by delegating to the
+  // concrete route it would start on, using the same live resolution as the
+  // window. The output-token default is the other half of that budget: the Host
+  // reserves it before compaction lets a request through.
+  const adapterRouteOf = (model) => {
+    const route = router.preferredRoute(model);
+    return route === undefined || route.provider === initial.providerId ? undefined : route;
+  };
+  const adapter = new PoolAdapter(
+    currentSnapshot,
+    initial.providerId,
+    initial.providerName,
+    (model) => router.contextWindowOf(model),
+    {
+      maxTokensOf: (model) => router.defaultMaxTokensOf(model),
+      imagePricingOf: (model) => {
+        const route = adapterRouteOf(model);
+        if (route === undefined) return undefined;
+        try {
+          return ctx.llm.imageRequestPricing(route.provider, route.model);
+        } catch {
+          return undefined;
+        }
+      },
+      imageTargetOf: (model, image) => {
+        const route = adapterRouteOf(model);
+        if (route === undefined) return undefined;
+        try {
+          return ctx.llm.imageRequestTarget(route.provider, route.model, image);
+        } catch {
+          return undefined;
+        }
+      },
+    },
+  );
 
   ctx.effect(() => {
+    // Subscribe before registering. `registerAdapter` synchronously emits
+    // `llm/adapters-updated` for the routes it commits, so a listener attached
+    // afterwards would miss the first burst of the startup pass — the very events
+    // this fix exists for.
+    const offAdapters = ctx.on('llm/adapters-updated', () => {
+      void refresh('adapters-updated');
+    });
+    // A remote provider can revise its model directory without any adapter
+    // registering or unregistering; the pool's rows must follow that too.
+    const offModels = ctx.on('llm/models-updated', () => {
+      void refresh('models-updated');
+    });
     const registration = ctx.llm.registerAdapter([initial.providerId], adapter);
     // Fill the catalog before the picker can ask for it; a failure here only
     // means the first menu open shows an empty pool until the refresh lands.
     void refresh('registration');
-    // The provider topology changed: pools may have gained or lost models.
-    const off = ctx.on('llm/adapters-updated', () => {
-      void refresh('adapters-updated');
-    });
     return () => {
-      off();
+      // Detach the listeners and stop retrying before unregistering: disposal is
+      // not a reason to schedule another read, and the adapter's own removal
+      // event must not wake a queue whose owner is gone.
+      routeDisposed = true;
+      offModels();
+      offAdapters();
+      clearRetry();
       registration();
     };
   }, 'model-pool: virtual provider route');
@@ -714,5 +859,5 @@ export function apply(ctx, config) {
   });
 }
 
-/** Package version, reported by the settings API. */
-const VERSION = '0.1.0';
+/** Package version, reported by the settings API. Keep in step with package.json. */
+const VERSION = '0.2.0';

@@ -50,7 +50,7 @@ Restart DSH Desktop afterwards.
 
 ```sh
 dsh plugin --profile web add dsh-model-pool          # latest
-dsh plugin --profile web add dsh-model-pool@0.1.0    # pin a version
+dsh plugin --profile web add dsh-model-pool@0.2.0    # pin a version
 ```
 
 `dsh plugin` delegates to pnpm inside the profile directory and selects the bundle in
@@ -285,8 +285,31 @@ match first, then the smallest rank distance, ties going to the higher tier. So 
 a pool containing a route that only offers `off/high` becomes `high` for that attempt
 instead of failing with `UNSUPPORTED_REASONING_EFFORT`.
 
-The pool also advertises the **minimum** context window across its candidates, so a
-request that fits the pool always fits every route it may fail over to.
+The pool also advertises a context window, but it is the window of the route the **next
+call would start on**, not the minimum across candidates. The router resolves that route from
+the same inputs a real decision uses — the cooldown gate, the peak/idle provider ranking and
+the configured strategy — without consuming a routing turn: the round-robin cursor is cloned
+and weighted-random draws from a fixed representative point, so reading metadata cannot
+perturb the next call. Because the adapter resolves the window on every metadata read, a
+`providerOrder` edit, a peak/idle boundary or a route entering its cooldown window is
+reflected without a restart. When the preferred route declares no window, the pool falls back
+to the first priority-ordered candidate that does; Settings still shows each route's own
+window.
+
+This is deliberate. The Host prices compaction and renders the context meter from this one
+number (`dsh-compaction-basic` derives the compact spec from it, `dsh-agent-loop` records it
+in `request/context`, and `dsh-token-meter` uses that record as its denominator), so
+advertising the minimum made a 1M-token route compact at a 200K sibling's threshold even
+when the next call was about to run on the 1M route.
+
+Two limits are worth stating. The adapter API has no session parameter, so the pool cannot
+report per conversation: with `sticky` on, a session pinned to another route still gets the
+window of the route the next call would start on — an error in the safe direction, because
+compaction then happens earlier than necessary, never later than the actual route's limit.
+And failover can still land on a route with a smaller window; that attempt returns
+`CONTEXT_WINDOW_EXCEEDED`, the pool tries the next candidate, and the route is **not**
+marked unhealthy, because the request was too large for it rather than the provider being
+down.
 
 ## Images and other input
 
@@ -366,6 +389,12 @@ A route that fails is recorded with its failure code (for example `AUTH`, `RATE_
 `QUOTA`) and stays out of rotation for `cooldownMs`. If **every** candidate is cooling
 down the pool still tries them in strategy order — a transient outage must not become a
 hard failure. **Reset health** clears the markers.
+
+Each failure also keeps the provider's own message next to the code. The reason line and the
+state badge both expose it as a native tooltip — the local time of the last error, then the
+short code while the route is still unhealthy, then the full text, one per line. The code and
+cooldown describe the *current* outage and clear on success; the last message and its
+timestamp stay, so a route that has recovered can still answer “what went wrong last time”.
 
 ## Failover rules
 
@@ -467,6 +496,19 @@ them through `listProviders()` / `listModels()` / `resolveModelInfo()`. This plu
    target.
 3. Keeps a **health registry** per concrete route, which feeds both the failover gate and
    the Settings badges.
+4. **Re-reads the catalog** whenever the provider topology changes: `llm/adapters-updated`
+   fires on registration and removal, `llm/models-updated` when a provider revises its own
+   listing. The reads are queued, never merged, and a partially failed read is retried on a
+   bounded backoff.
+
+On a cold start those events arrive in a burst while the first read is still in flight. The
+queue runs one read at a time and turns any request that arrives mid-read into exactly one
+rerun, so a provider that registered just after the read began is included before the refresh
+settles. The previous "return the in-flight promise" merge dropped those requests, which is
+why a provider could stay missing from the picker until somebody clicked Refresh. A pass that
+still reports failed providers retries after 500 ms, 1.5 s and 4 s; a clean pass or an
+explicit refresh restarts that budget, and a retry never does — a durably broken provider is
+left visible in Settings rather than retried forever.
 
 The adapter's own `stream()` never runs; it exists only to claim the route so the catalog
 surfaces it. If it is ever reached, it fails with a clear message instead of silently
@@ -481,8 +523,10 @@ module contract.
   fetched holiday calendar is the exception — it is cached on disk, so a restart reads it
   instead of re-downloading. The very first sync needs network access; until it succeeds,
   statutory holidays are simply not known and every weekday follows the weekday rule.
-- The pool re-reads the provider topology on `llm/adapters-updated`, so installing or
-  removing a provider updates the pools without a restart.
+- The pool re-reads the provider topology on `llm/adapters-updated` and
+  `llm/models-updated`, so installing or removing a provider — or a remote catalog revision —
+  updates the pools without a restart. A read with failed providers is retried up to three
+  times over 500 ms / 1.5 s / 4 s, then left visible for a manual Refresh.
 - `providerId` / `providerName` changes need a restart to re-register the route.
 - Routing is per call, not per session: two calls in one turn may use different providers.
   That is intentional for balancing, but it does mean a provider-side prompt cache is not

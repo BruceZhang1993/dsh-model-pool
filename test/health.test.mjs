@@ -115,3 +115,32 @@ test("entries preserve first-seen order", () => {
 	registry.recordSuccess("a", "m", 10, 1);
 	assert.deepEqual(registry.entries().map((entry) => entry.provider), ["b", "a"]);
 });
+
+test("the full failure message is kept for troubleshooting", () => {
+	const registry = new HealthRegistry();
+	registry.recordFailure("a", "m", "QUOTA", 1000, 60_000, "402: insufficient balance");
+	const entry = registry.entryOf("a", "m");
+	assert.equal(entry.reason, "QUOTA");
+	assert.equal(entry.message, "402: insufficient balance");
+	assert.equal(entry.lastErrorAt, 1000);
+	// A newer failure replaces both the code and the text.
+	registry.recordFailure("a", "m", "ECONNRESET", 2000, 60_000, "socket hang up");
+	assert.equal(registry.entryOf("a", "m").reason, "ECONNRESET");
+	assert.equal(registry.entryOf("a", "m").message, "socket hang up");
+});
+
+test("a recovered route keeps the last failure text", () => {
+	const registry = new HealthRegistry();
+	registry.recordFailure("a", "m", "QUOTA", 1000, 60_000, "402: insufficient balance");
+	registry.recordSuccess("a", "m", 10, 2000);
+	const entry = registry.entryOf("a", "m");
+	assert.equal(entry.reason, undefined, "the current outage is over");
+	assert.equal(entry.message, "402: insufficient balance", "the last failure stays readable");
+	assert.equal(entry.lastErrorAt, 1000, "its timestamp is kept too");
+});
+
+test("an empty failure message is not stored", () => {
+	const registry = new HealthRegistry();
+	registry.recordFailure("a", "m", "boom", 1000, 60_000, "");
+	assert.equal(registry.entryOf("a", "m").message, undefined);
+});

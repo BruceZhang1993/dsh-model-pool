@@ -6,7 +6,7 @@
 that matches how you run DSH, restart, and the plugin is live.
 
 - Package: [`dsh-model-pool`](https://www.npmjs.com/package/dsh-model-pool) on
-  registry.npmjs.org (current version `0.1.0`, MIT).
+  registry.npmjs.org (current version `0.2.0`, MIT).
 - Source: [github.com/BruceZhang1993/dsh-model-pool](https://github.com/BruceZhang1993/dsh-model-pool).
 - DeepSeek Harness: [github.com/deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness).
 
@@ -26,7 +26,7 @@ that matches how you run DSH, restart, and the plugin is live.
 3. Install it, then **restart DSH Desktop**.
 
 The plugin manager resolves the package from npm, so there is no path or tarball to select.
-Installing a specific version is a matter of picking `0.1.0` in the same dialog when the
+Installing a specific version is a matter of picking `0.2.0` in the same dialog when the
 manager offers versions.
 
 ## CLI profiles
@@ -39,7 +39,7 @@ if you use a different one.
 dsh plugin --profile web add dsh-model-pool
 
 # pin the current release
-dsh plugin --profile web add dsh-model-pool@0.1.0
+dsh plugin --profile web add dsh-model-pool@0.2.0
 ```
 
 What happens underneath: `dsh plugin` delegates to pnpm inside the profile directory, so the

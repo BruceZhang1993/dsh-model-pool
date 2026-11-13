@@ -790,3 +790,239 @@ test('the modality filter outranks the cooldown of the only image route', async 
 	await drain(page.router, { provider: 'model-pool', model: 'pool-model', messages: IMAGE_MESSAGES, sessionId: 's1' });
 	assert.deepEqual(page.sent, ['B'], 'the image route is attempted rather than the text-only one');
 });
+
+// ── context window: the pool reports the next call's provider ───────────────
+// The Host derives compaction pressure and the context meter from ONE window per
+// pool model, so that window has to belong to the provider the next call starts
+// on. Taking the minimum across candidates made a 1M-token route compact at a
+// 200K sibling's threshold.
+
+/** Two routes with very different real windows; A ranks first by priority. */
+const WINDOW_ROUTES = [
+	{ provider: 'A', model: 'm-a', name: 'M via A', priority: 0, weight: 1, contextWindow: 200_000 },
+	{ provider: 'B', model: 'm-b', name: 'M via B', priority: 1, weight: 1, contextWindow: 1_000_000 },
+];
+
+/** A router over `routes` whose snapshot also carries the static fallback window. */
+function windowRouter({ routes = WINDOW_ROUTES, config = {}, health } = {}) {
+	const router = makeRouter({
+		config,
+		...(health === undefined ? {} : { health }),
+		snapshot: {
+			models: [{ id: 'pool-model', name: 'Pool Model', contextWindow: 200_000, routes }],
+		},
+	});
+	return { router, model: router.snapshot().models[0] };
+}
+
+test('the context window follows the provider the next call starts on', () => {
+	const page = windowRouter();
+	assert.equal(page.router.contextWindowOf(page.model, PEAK_AT), 200_000);
+});
+
+test('the context window follows the peak ranking', () => {
+	const page = windowRouter({ config: { peakProviderOrder: ['B'] } });
+	assert.equal(page.router.contextWindowOf(page.model, PEAK_AT), 1_000_000, 'peak leads with the 1M route');
+	assert.equal(page.router.contextWindowOf(page.model, IDLE_AT), 200_000, 'idle falls back to priority order');
+});
+
+test('a cooling provider stops naming the context window', () => {
+	const page = windowRouter({ health: healthRegistry(['A']) });
+	assert.equal(page.router.contextWindowOf(page.model, PEAK_AT), 1_000_000);
+});
+
+test('an all-cooling pool still names a route', () => {
+	// The routing layer has the same fallback: a pool whose every candidate is
+	// cooling down is still tried head-first instead of being refused.
+	const page = windowRouter({ health: healthRegistry(['A', 'B']) });
+	assert.equal(page.router.contextWindowOf(page.model, PEAK_AT), 200_000);
+});
+
+test('the snapshot window is the fallback when the preferred route declares none', () => {
+	const page = windowRouter({
+		routes: [
+			{ provider: 'A', model: 'm-a', name: 'M via A', priority: 0, weight: 1 },
+			{ provider: 'B', model: 'm-b', name: 'M via B', priority: 1, weight: 1, contextWindow: 1_000_000 },
+		],
+	});
+	assert.equal(page.router.contextWindowOf(page.model, PEAK_AT), 200_000);
+});
+
+test('a pool with no window anywhere reports none', () => {
+	const page = windowRouter({
+		routes: [
+			{ provider: 'A', model: 'm-a', name: 'M via A', priority: 0, weight: 1 },
+		],
+	});
+	page.model.contextWindow = undefined;
+	assert.equal(page.router.contextWindowOf(page.model, PEAK_AT), undefined);
+});
+
+test('reading the window consumes no routing state', () => {
+	const page = windowRouter({ config: { strategy: 'round-robin' } });
+	const cursor = page.router.roundRobin.cursor;
+	const first = page.router.contextWindowOf(page.model, PEAK_AT);
+	const second = page.router.contextWindowOf(page.model, PEAK_AT);
+	assert.equal(first, second, 'metadata reads are deterministic');
+	assert.equal(page.router.roundRobin.cursor, cursor, 'the round-robin cursor did not move');
+	assert.equal(page.router.lastPeriod, undefined, 'no routing decision was recorded');
+});
+
+test('a context overflow fails over without cooling the route down', async () => {
+	const failures = [];
+	const health = {
+		...healthRegistry(),
+		recordFailure: (provider, model, code) => failures.push({ provider, code }),
+	};
+	const sent = [];
+	const page = modalityRouter({
+		routes: WINDOW_ROUTES,
+		health,
+		stream: async function* (options) {
+			sent.push(options.provider);
+			if (options.provider === 'A') {
+				yield { type: 'finish', reason: { kind: 'error', failure: { message: 'prompt too large', code: 'CONTEXT_WINDOW_EXCEEDED' } } };
+				return;
+			}
+			yield { type: 'finish', reason: { kind: 'stop' } };
+		},
+	});
+	await drain(page.router, { provider: 'model-pool', model: 'pool-model', messages: TEXT_MESSAGES, sessionId: 's1' });
+	assert.deepEqual(sent, ['A', 'B'], 'the next candidate serves the request');
+	assert.deepEqual(failures, [], 'a request too large for one route is not provider unavailability');
+	assert.equal(page.router.sessionOf('s1').provider, 'B');
+});
+
+test('the provider failure message reaches the health record', async () => {
+	const recorded = [];
+	const health = {
+		...healthRegistry(),
+		recordFailure: (provider, model, code, _now, _cooldownMs, message) => recorded.push({ provider, model, code, message }),
+	};
+	const page = modalityRouter({
+		health,
+		stream: async function* () {
+			yield { type: 'finish', reason: { kind: 'error', failure: { message: 'quota exhausted: 402', code: 'QUOTA' } } };
+		},
+	});
+	await drain(page.router, { provider: 'model-pool', model: 'pool-model', messages: TEXT_MESSAGES, sessionId: 's1' });
+	assert.deepEqual(recorded.map((entry) => entry.code), ['QUOTA', 'QUOTA'], 'both attempts recorded');
+	assert.equal(recorded[0].message, 'quota exhausted: 402', 'the full text is kept, not just the code');
+});
+
+// ── output default: the other half of the context budget ─────────────────────
+// `dsh-compaction-basic` subtracts the routed request's output reservation from
+// the window before it prices pressure. The pool route must answer with the
+// routed adapter's `defaultMaxTokens`, and each attempt must be capped at its own
+// candidate's value so a failover cannot send a larger budget than that route
+// allows.
+
+/** Two routes with different output defaults; A ranks first by priority. */
+const OUTPUT_ROUTES = [
+	{ provider: 'A', model: 'm-a', name: 'M via A', priority: 0, weight: 1, defaultMaxTokens: 128_000 },
+	{ provider: 'B', model: 'm-b', name: 'M via B', priority: 1, weight: 1, defaultMaxTokens: 256_000 },
+];
+
+/** A router over `routes` whose snapshot also carries the static fallback default. */
+function outputRouter({ routes = OUTPUT_ROUTES, config = {}, health } = {}) {
+	const router = makeRouter({
+		config,
+		...(health === undefined ? {} : { health }),
+		snapshot: {
+			models: [{ id: 'pool-model', name: 'Pool Model', defaultMaxTokens: 64_000, routes }],
+		},
+	});
+	return { router, model: router.snapshot().models[0] };
+}
+
+test('the output default follows the provider the next call starts on', () => {
+	const page = outputRouter();
+	assert.equal(page.router.defaultMaxTokensOf(page.model, PEAK_AT), 128_000);
+});
+
+test('the output default follows the peak ranking and cooldown', () => {
+	const peak = outputRouter({ config: { peakProviderOrder: ['B'] } });
+	assert.equal(peak.router.defaultMaxTokensOf(peak.model, PEAK_AT), 256_000);
+	assert.equal(peak.router.defaultMaxTokensOf(peak.model, IDLE_AT), 128_000);
+	const cooling = outputRouter({ health: healthRegistry(['A']) });
+	assert.equal(cooling.router.defaultMaxTokensOf(cooling.model, PEAK_AT), 256_000);
+});
+
+test('the snapshot default is the fallback when the preferred route declares none', () => {
+	const page = outputRouter({
+		routes: [
+			{ provider: 'A', model: 'm-a', name: 'M via A', priority: 0, weight: 1 },
+			{ provider: 'B', model: 'm-b', name: 'M via B', priority: 1, weight: 1, defaultMaxTokens: 256_000 },
+		],
+	});
+	assert.equal(page.router.defaultMaxTokensOf(page.model, PEAK_AT), 64_000);
+});
+
+test('a pool with no output default anywhere reports none', () => {
+	const page = outputRouter({ routes: [{ provider: 'A', model: 'm-a', name: 'M via A', priority: 0, weight: 1 }] });
+	page.model.defaultMaxTokens = undefined;
+	assert.equal(page.router.defaultMaxTokensOf(page.model, PEAK_AT), undefined);
+});
+
+test('a failover candidate receives its own output cap, not the preferred budget', async () => {
+	const sent = [];
+	const router = makeRouter({
+		snapshot: { models: [{ id: 'pool-model', name: 'Pool Model', routes: OUTPUT_ROUTES }] },
+		stream: async function* (options) {
+			sent.push({ provider: options.provider, maxTokens: options.maxTokens });
+			if (options.provider === 'A') {
+				yield { type: 'finish', reason: { kind: 'error', failure: { message: 'down', code: 'ECONNREFUSED' } } };
+				return;
+			}
+			yield { type: 'finish', reason: { kind: 'stop' } };
+		},
+	});
+	await drain(router, { provider: 'model-pool', model: 'pool-model', messages: [], maxTokens: 256_000 });
+	assert.deepEqual(sent, [
+		{ provider: 'A', maxTokens: 128_000 },
+		{ provider: 'B', maxTokens: 256_000 },
+	]);
+});
+
+test('an explicit smaller budget survives the candidate cap', async () => {
+	const sent = [];
+	const router = makeRouter({
+		snapshot: { models: [{ id: 'pool-model', name: 'Pool Model', routes: OUTPUT_ROUTES }] },
+		stream: async function* (options) {
+			sent.push(options.maxTokens);
+			yield { type: 'finish', reason: { kind: 'stop' } };
+		},
+	});
+	await drain(router, { provider: 'model-pool', model: 'pool-model', messages: [], maxTokens: 32_000 });
+	assert.deepEqual(sent, [32_000]);
+});
+
+test('a request without an output budget stays absent on the attempt', async () => {
+	const sent = [];
+	const router = makeRouter({
+		snapshot: { models: [{ id: 'pool-model', name: 'Pool Model', routes: OUTPUT_ROUTES }] },
+		stream: async function* (options) {
+			sent.push(options.maxTokens);
+			yield { type: 'finish', reason: { kind: 'stop' } };
+		},
+	});
+	await drain(router, { provider: 'model-pool', model: 'pool-model', messages: [] });
+	assert.deepEqual(sent, [undefined]);
+});
+
+test('an ordinary attempt failure is still recorded as a health failure', async () => {
+	const failures = [];
+	const health = {
+		...healthRegistry(),
+		recordFailure: (provider, model, code) => failures.push({ provider, code }),
+	};
+	const page = modalityRouter({
+		routes: WINDOW_ROUTES,
+		health,
+		stream: async function* () {
+			yield { type: 'finish', reason: { kind: 'error', failure: { message: 'down', code: 'ECONNREFUSED' } } };
+		},
+	});
+	await drain(page.router, { provider: 'model-pool', model: 'pool-model', messages: TEXT_MESSAGES, sessionId: 's1' });
+	assert.deepEqual(failures.map((entry) => entry.code), ['ECONNREFUSED', 'ECONNREFUSED']);
+});

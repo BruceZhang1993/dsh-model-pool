@@ -70,6 +70,12 @@ window.__ModuleLoader__.load({
       saveFailed: 'The change was not saved.',
       noticeRefreshed: 'Pool state refreshed.',
       noticeHealthReset: 'Route health was reset.',
+      groupRouting: 'Routing and scheduling',
+      groupPool: 'Pool composition',
+      groupDiagnostics: 'Runtime diagnostics',
+      routingTitle: 'Routing',
+      routingHint: 'How one pooled call picks its provider, plus the failover and cooldown rules around it.',
+      routingFailoverTitle: 'Failover and retries',
       strategyTitle: 'Strategy',
       strategyHint: 'How one pooled call picks its concrete provider.',
       'strategy.priority': 'Priority',
@@ -105,7 +111,14 @@ window.__ModuleLoader__.load({
       peakHint: 'The Priority strategy can rank providers differently inside and outside working hours. Everything outside the windows below is idle.',
       peakNowPeak: 'Peak',
       peakNowIdle: 'Idle',
-      peakNowDisabled: 'Period ranking is off, so every call keeps the plain provider priority.',
+      peakNowDisabled: 'Schedule, holiday and ranking settings are hidden while this is off. Turn it on to edit them.',
+      peakStateOn: 'On',
+      peakStateOff: 'Off',
+      peakLiveTitle: 'Current period',
+      peakScheduleTitle: 'Schedule',
+      peakHolidayTitle: 'Statutory holidays',
+      peakHolidayOffHint: 'Automatic holiday sync is off. Routing only uses the manual dates below.',
+      peakOrderTitle: 'Period rankings',
       peakNoReading: 'The Host has not reported the current period yet.',
       peakAt: '{clock} · {zone}',
       peakNextLabel: 'Next change',
@@ -176,6 +189,7 @@ window.__ModuleLoader__.load({
       priorityUnknown: 'Not registered right now',
       prioritySave: 'Save priority',
       prioritySaved: 'Provider priority saved.',
+      priorityStrategyHint: 'Another strategy is active. This order still breaks ties and is the base the period rankings inherit.',
       mergeTitle: 'Merged groups',
       mergeHint: 'The same model often has a different id on each provider. A merged group lists those ids together and shows them as one row in the pool.',
       mergeEmpty: 'No merged groups. Every provider id is its own row.',
@@ -202,6 +216,7 @@ window.__ModuleLoader__.load({
       'state.unavailable': 'Unavailable',
       'state.unknown': 'Unknown',
       reason: 'Reason: {reason}',
+      lastErrorWhen: 'Last error {time}',
       latency: '{ms} ms to first chunk',
       contextWindow: '{tokens} context',
       weightLabel: 'weight {weight}',
@@ -242,6 +257,12 @@ window.__ModuleLoader__.load({
       saveFailed: '设置未保存。',
       noticeRefreshed: '模型池状态已刷新。',
       noticeHealthReset: '路由健康状态已重置。',
+      groupRouting: '路由与调度',
+      groupPool: '模型池构成',
+      groupDiagnostics: '运行诊断',
+      routingTitle: '路由策略',
+      routingHint: '每次池调用如何选择提供方，以及围绕它的故障转移与冷却规则。',
+      routingFailoverTitle: '故障转移与重试',
       strategyTitle: '策略',
       strategyHint: '每次池调用如何挑选具体的提供方。',
       'strategy.priority': '优先级',
@@ -277,7 +298,14 @@ window.__ModuleLoader__.load({
       peakHint: '「优先级」策略可以在工作时段内外使用不同的提供方排序。下面时段之外的时间都算空闲。',
       peakNowPeak: '高峰',
       peakNowIdle: '空闲',
-      peakNowDisabled: '时段排序已关闭，每次调用都沿用原有的提供方优先级。',
+      peakNowDisabled: '关闭期间，时区、时段、节假日与时段排序设置会隐藏，开启后可继续编辑。',
+      peakStateOn: '已启用',
+      peakStateOff: '已关闭',
+      peakLiveTitle: '当前时段',
+      peakScheduleTitle: '时段设置',
+      peakHolidayTitle: '法定节假日',
+      peakHolidayOffHint: '自动获取法定节假日已关闭，路由仅使用下方手动填写的日期。',
+      peakOrderTitle: '时段排序',
       peakNoReading: '宿主尚未上报当前时段。',
       peakAt: '{clock} · {zone}',
       peakNextLabel: '下次切换',
@@ -348,6 +376,7 @@ window.__ModuleLoader__.load({
       priorityUnknown: '当前未注册',
       prioritySave: '保存优先级',
       prioritySaved: '供应商优先级已保存。',
+      priorityStrategyHint: '当前使用的是其他策略。此排序仍用于并列时的先后，也是时段排序的继承基础。',
       mergeTitle: '合并组',
       mergeHint: '同一个模型在不同提供方下的编号往往不同。合并组把这些编号列在一起，在模型池里只显示为一行。',
       mergeEmpty: '暂无合并组。每个提供方的编号各占一行。',
@@ -374,6 +403,7 @@ window.__ModuleLoader__.load({
       'state.unavailable': '不可用',
       'state.unknown': '未知',
       reason: '原因：{reason}',
+      lastErrorWhen: '最近一次错误 {time}',
       latency: '首字延迟 {ms} 毫秒',
       contextWindow: '上下文 {tokens}',
       weightLabel: '权重 {weight}',
@@ -404,9 +434,22 @@ window.__ModuleLoader__.load({
       '.mp_btn:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2)}',
       '.mp_btn:disabled{opacity:.5;cursor:default}',
       '.mp_btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
+      '.mp_groups{display:flex;flex-direction:column;gap:20px}',
+      '.mp_group{display:flex;flex-direction:column;gap:10px}',
+      '.mp_groupHead{display:flex;align-items:center;gap:10px;padding:0 2px}',
+      '.mp_groupTitle{margin:0;font-size:11px;line-height:16px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--dsw-alias-label-secondary)}',
+      '.mp_groupRule{flex:1 1 auto;height:1px;background:var(--dsw-alias-border-l1)}',
       '.mp_card{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1)}',
-      '.mp_cardHead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}',
+      '.mp_cardHead{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}',
+      '.mp_cardHeadText{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1 1 auto}',
       '.mp_cardTitle{margin:0;font-size:14px;line-height:22px;font-weight:600;color:var(--dsw-alias-label-primary)}',
+      '.mp_block{display:flex;flex-direction:column;gap:10px;padding-top:12px;border-top:1px solid var(--dsw-alias-border-l1)}',
+      '.mp_blockTitle{margin:0;font-size:12px;line-height:18px;font-weight:600;color:var(--dsw-alias-label-primary)}',
+      '.mp_details{display:flex;flex-direction:column;gap:10px}',
+      '.mp_summary{cursor:pointer;font-size:12px;line-height:18px;font-weight:600;color:var(--dsw-alias-label-secondary)}',
+      '.mp_summary:hover{color:var(--dsw-alias-label-primary)}',
+      '.mp_summary:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
+      '.mp_badge_off{color:var(--dsw-alias-label-secondary);border-color:var(--dsw-alias-border-l2)}',
       '.mp_hint{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}',
       '.mp_error{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary);word-break:break-word}',
       '.mp_notice{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-state-success-primary)}',
@@ -715,6 +758,30 @@ window.__ModuleLoader__.load({
       }
       if (declared === 'ok' || numberOr(entry.successes, 0) > 0) return 'ok';
       return declared === 'unavailable' || declared === 'degraded' ? declared : 'unknown';
+    }
+
+    /**
+     * Hover text for a route's last failure, or "" when there is nothing to show.
+     *
+     * The record keeps the provider's full message and the moment it happened, and
+     * deliberately keeps both after the route recovers. A short code such as
+     * `QUOTA` tells an operator that something failed but not why, so the row's
+     * tooltip carries the complete text for troubleshooting.
+     *
+     * @param {object|undefined} entry - health record of the route.
+     * @param {Function} t - translator.
+     * @param {string} reason - the short code currently shown on the row, if any.
+     * @returns {string} newline-joined tooltip text.
+     */
+    function failureDetail(entry, t, reason) {
+      if (entry === null || typeof entry !== 'object') return '';
+      const parts = [];
+      if (Number.isFinite(entry.lastErrorAt)) {
+        parts.push(t('lastErrorWhen', { time: new Date(entry.lastErrorAt).toLocaleString() }));
+      }
+      if (typeof reason === 'string' && reason !== '') parts.push(t('reason', { reason }));
+      if (typeof entry.message === 'string' && entry.message !== '') parts.push(entry.message);
+      return parts.join('\n');
     }
 
     /**
@@ -1091,6 +1158,11 @@ window.__ModuleLoader__.load({
       if (Number.isFinite(route.weight) && route.weight > 1) meta.push(t('weightLabel', { weight: route.weight }));
       if (entry && Number.isFinite(entry.latencyMs)) meta.push(t('latency', { ms: Math.round(entry.latencyMs) }));
       const reason = state !== 'ok' && entry && typeof entry.reason === 'string' && entry.reason !== '' ? entry.reason : '';
+      // The visible line names the short code; the full provider text and its
+      // timestamp ride a native tooltip on the reason line and on the state badge.
+      // The badge matters after recovery, where the reason line is gone but the
+      // last failure is exactly what someone debugging still wants.
+      const errorTitle = failureDetail(entry, t, reason);
       // Names carry the row; the raw route ids sit underneath in small mono text.
       const providerLabel = typeof route.providerName === 'string' && route.providerName !== '' ? route.providerName : String(route.provider ?? '');
       const modelLabel = typeof route.name === 'string' && route.name !== '' ? route.name : String(route.model ?? '');
@@ -1110,7 +1182,7 @@ window.__ModuleLoader__.load({
           ),
           h('div', { className: 'mp_routeIds mp_mono' }, `${String(route.provider)} · ${String(route.model)}`),
           meta.length > 0 ? h('div', { className: 'mp_routeMeta' }, meta.join(' · ')) : null,
-          reason !== '' ? h('div', { className: 'mp_routeReason' }, t('reason', { reason })) : null,
+          reason !== '' ? h('div', { className: 'mp_routeReason', title: errorTitle !== '' ? errorTitle : undefined }, t('reason', { reason })) : null,
           h(
             'div',
             { className: 'mp_chips', 'data-modalities': modalities.join(' '), title: t(imageCapable ? 'modalityRouteHint' : 'modalityRouteTextOnlyHint') },
@@ -1146,7 +1218,11 @@ window.__ModuleLoader__.load({
                 }),
           ),
         ),
-        h('div', { className: 'mp_routeState' }, h('span', { className: 'mp_routeMeta' }, t(`state.${state}`))),
+        h(
+          'div',
+          { className: 'mp_routeState', title: errorTitle !== '' ? errorTitle : undefined },
+          h('span', { className: 'mp_routeMeta' }, t(`state.${state}`)),
+        ),
       );
     }
 
@@ -2203,6 +2279,36 @@ window.__ModuleLoader__.load({
         });
       };
 
+      /**
+       * Small heading that separates one functional group of cards.
+       * @param {string} label - localized group title.
+       * @returns {object} the heading element.
+       */
+      function groupHead(label) {
+        return h(
+          'div',
+          { className: 'mp_groupHead' },
+          h('h3', { className: 'mp_groupTitle' }, label),
+          h('span', { className: 'mp_groupRule', 'aria-hidden': 'true' }),
+        );
+      }
+
+      /**
+       * One titled subdivision inside a card.
+       * @param {string} id - stable block id for inspection/tests.
+       * @param {string} title - localized block title; an empty string renders no heading.
+       * @param {object[]} children - block content.
+       * @returns {object} the block element.
+       */
+      function subBlock(id, title, children) {
+        return h(
+          'div',
+          { className: 'mp_block', 'data-block': id },
+          title === '' ? null : h('h4', { className: 'mp_blockTitle' }, title),
+          children,
+        );
+      }
+
       return h(
         React.Fragment,
         null,
@@ -2254,428 +2360,496 @@ window.__ModuleLoader__.load({
           notice !== '' ? h('p', { className: 'mp_notice', role: 'status' }, t(notice)) : null,
 
           h(
-            'section',
-            { className: 'mp_card' },
-            h('div', { className: 'mp_cardHead' }, h('h3', { className: 'mp_cardTitle' }, t('strategyTitle')), h('p', { className: 'mp_hint' }, t('strategyHint'))),
+            'div',
+            { className: 'mp_groups' },
             h(
-              'select',
-              {
-                className: 'mp_control mp_select',
-                value: strategy,
-                disabled: controlsDisabled,
-                'aria-label': t('strategyTitle'),
-                onChange: (event) => {
-                  void writeField('strategy', event.target.value);
-                },
-              },
-              STRATEGIES.map((id) => h('option', { key: id, value: id }, t(`strategy.${id}`))),
-            ),
-            h('p', { className: 'mp_hint' }, t(`strategy.${strategy}.desc`)),
-          ),
+              'div',
+              { className: 'mp_group', 'data-group': 'routing' },
+              groupHead(t('groupRouting')),
 
-          h(
-            'section',
-            { className: 'mp_card' },
-            h('div', { className: 'mp_cardHead' }, h('h3', { className: 'mp_cardTitle' }, t('behaviourTitle')), h('p', { className: 'mp_hint' }, t('behaviourHint'))),
-            h(
-              'div',
-              { className: 'mp_checks' },
-              h(CheckField, {
-                id: `${uid}-fallback`,
-                checked: fallback,
-                disabled: controlsDisabled,
-                label: t('fallback'),
-                hint: t('fallbackHint'),
-                onChange: (next) => {
-                  void writeField('fallback', next);
-                },
-              }),
-              h(CheckField, {
-                id: `${uid}-skip-unavailable`,
-                checked: skipUnavailable,
-                disabled: controlsDisabled,
-                label: t('skipUnavailable'),
-                hint: t('skipUnavailableHint'),
-                onChange: (next) => {
-                  void writeField('skipUnavailable', next);
-                },
-              }),
-              h(CheckField, {
-                id: `${uid}-sticky`,
-                checked: sticky,
-                disabled: controlsDisabled,
-                label: t('sticky'),
-                hint: t('stickyHint'),
-                onChange: (next) => {
-                  void writeField('sticky', next);
-                },
-              }),
-            ),
-            h(
-              'div',
-              { className: 'mp_formGrid' },
-              h(NumberField, {
-                id: `${uid}-cooldown`,
-                label: t('cooldownMs'),
-                hint: t('cooldownMsHint'),
-                value: cooldownMs,
-                min: 0,
-                max: 3600000,
-                step: 1000,
-                disabled: controlsDisabled,
-                onCommit: (next) => {
-                  void writeField('cooldownMs', next);
-                },
-                t,
-              }),
-              h(NumberField, {
-                id: `${uid}-max-attempts`,
-                label: t('maxAttempts'),
-                hint: t('maxAttemptsHint'),
-                value: maxAttempts,
-                min: 1,
-                max: 20,
-                step: 1,
-                disabled: controlsDisabled,
-                onCommit: (next) => {
-                  void writeField('maxAttempts', next);
-                },
-                t,
-              }),
-            ),
-          ),
-
-          h(
-            'section',
-            { className: 'mp_card', 'data-card': 'peak' },
-            h(
-              'div',
-              { className: 'mp_cardHead' },
-              h('h3', { className: 'mp_cardTitle' }, t('peakTitle')),
-              h('p', { className: 'mp_hint' }, t('peakHint')),
-            ),
-
-            // (a) the live reading, straight from the payload the router used
-            h(PeriodSummary, { period, t }),
-
-            // (b) the policy: switch, zone, windows, weekdays, holiday lists
-            h(
-              'div',
-              { className: 'mp_checks' },
-              h(CheckField, {
-                id: `${uid}-peak-enabled`,
-                checked: peakEnabled,
-                disabled: controlsDisabled,
-                label: t('peakEnabled'),
-                hint: t('peakEnabledHint'),
-                onChange: (next) => {
-                  void writeField('peakEnabled', next);
-                },
-              }),
-            ),
-            h(
-              'div',
-              { className: 'mp_periodGrid' },
-              h(TextField, {
-                id: `${uid}-peak-tz`,
-                label: t('peakTimeZone'),
-                hint: t('peakTimeZoneHint'),
-                value: peakTimeZone,
-                disabled: controlsDisabled,
-                placeholder: 'Asia/Shanghai',
-                onCommit: (next) => {
-                  void writeField('peakTimeZone', next);
-                },
-              }),
-              h(WeekdayField, {
-                idPrefix: `${uid}-peak-day`,
-                label: t('peakWeekdays'),
-                hint: t('peakWeekdaysHint'),
-                value: peakWeekdays,
-                disabled: controlsDisabled,
-                onChange: (next) => {
-                  void writeField('peakWeekdays', next);
-                },
-                t,
-              }),
-            ),
-            h(ListField, {
-              id: `${uid}-peak-windows`,
-              label: t('peakWindows'),
-              hint: t('peakWindowsHint'),
-              value: peakWindows,
-              rows: Math.min(5, Math.max(2, peakWindows.length)),
-              disabled: controlsDisabled,
-              placeholder: '09:00-12:00',
-              onCommit: (next) => {
-                void writeField('peakWindows', next);
-              },
-            }),
-            // The statutory calendar is fetched, never typed: the block reports it
-            // read-only, and the only control is a manual refetch.
-            h(HolidayCalendar, {
-              calendar,
-              updateDays: holidayUpdateDays,
-              busy: calendarBusy,
-              t,
-              disabled: controlsDisabled,
-              onSync: () => {
-                void syncCalendar();
-              },
-            }),
-            h(
-              'div',
-              { className: 'mp_checks' },
-              h(CheckField, {
-                id: `${uid}-holiday-sync`,
-                checked: holidaySync,
-                disabled: controlsDisabled,
-                label: t('holidaySync'),
-                hint: t('holidaySyncHint'),
-                onChange: (next) => {
-                  void writeField('holidaySync', next);
-                },
-              }),
-            ),
-            h(
-              'div',
-              { className: 'mp_periodGrid' },
-              h(ListField, {
-                id: `${uid}-peak-makeup`,
-                label: t('peakMakeupWorkdays'),
-                hint: t('peakMakeupWorkdaysHint'),
-                value: peakMakeupWorkdays,
-                rows: Math.min(8, Math.max(3, peakMakeupWorkdays.length)),
-                disabled: controlsDisabled,
-                placeholder: '2026-10-10',
-                onCommit: (next) => {
-                  void writeField('peakMakeupWorkdays', next);
-                },
-              }),
-            ),
-            // A one-off correction layered on top of the fetch. Deliberately the
-            // last thing in the card and explicitly labelled advanced: the normal
-            // path must stay "not configured by hand".
-            h(
-              'div',
-              { className: 'mp_periodBlock' },
-              h('h4', { className: 'mp_periodBlockTitle' }, t('holidayAdvanced')),
-              h(ListField, {
-                id: `${uid}-holiday-override`,
-                label: t('holidayOverride'),
-                hint: t('holidayOverrideHint'),
-                value: holidayOverride,
-                rows: Math.min(5, Math.max(2, holidayOverride.length)),
-                disabled: controlsDisabled,
-                placeholder: '2026-10-01',
-                onCommit: (next) => {
-                  void writeField('holidayOverride', next);
-                },
-              }),
-            ),
-
-            // (c) the two rankings, each saved on its own
-            h(
-              'div',
-              { className: 'mp_periodGrid' },
-              h(PeriodOrderList, {
-                field: 'peakProviderOrder',
-                title: t('peakPeakOrder'),
-                hint: t('peakPeakOrderHint'),
-                ranking: peakProviderOrder,
-                providers: orderableProviders,
-                t,
-                disabled: controlsDisabled,
-                onSave: (rows, done) => savePeriodOrder('peakProviderOrder', rows, done),
-              }),
-              h(PeriodOrderList, {
-                field: 'offPeakProviderOrder',
-                title: t('peakOffPeakOrder'),
-                hint: t('peakOffPeakOrderHint'),
-                ranking: offPeakProviderOrder,
-                providers: orderableProviders,
-                t,
-                disabled: controlsDisabled,
-                onSave: (rows, done) => savePeriodOrder('offPeakProviderOrder', rows, done),
-              }),
-            ),
-          ),
-
-          h(
-            'section',
-            { className: 'mp_card' },
-            h(
-              'div',
-              { className: 'mp_cardHead' },
-              h('h3', { className: 'mp_cardTitle' }, t('priorityTitle')),
-              h('p', { className: 'mp_hint' }, t('priorityHint')),
-            ),
-            shownOrder.length === 0
-              ? h('p', { className: 'mp_hint' }, t('priorityEmpty'))
-              : h('ul', { className: 'mp_prioList' }, shownOrder.map((provider, position) =>
-                  h(ProviderPriorityRow, {
-                    key: `prio-${String(provider.id)}`,
-                    index: position,
-                    value: provider.id,
-                    name: provider.name,
-                    total: shownOrder.length,
-                    known: allProviders,
-                    t,
-                    disabled: controlsDisabled,
-                    onMove: moveProviderOrder,
-                    onRemove: removeProviderOrder,
-                  }),
-                )),
-            h(
-              'div',
-              { className: 'mp_mergeActions' },
+              // ── routing: which provider wins, and what happens when it fails ──
               h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'mp_btn',
-                  disabled: controlsDisabled || orderDirty !== true,
-                  onClick: () => {
-                    // An empty ranking *is* registration order: `shownOrder` appends
-                    // every pool provider the ranking omits. Saving this stores `[]`,
-                    // which is exactly the unconfigured state.
-                    setOrderDraft([]);
-                  },
-                },
-                t('priorityReset'),
-              ),
-              h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'mp_btn mp_btnPrimary',
-                  disabled: controlsDisabled || orderDirty !== true,
-                  onClick: () => {
-                    void saveProviderOrder();
-                  },
-                },
-                t('prioritySave'),
-              ),
-            ),
-          ),
-
-          h(
-            'section',
-            { className: 'mp_card' },
-            h(
-              'div',
-              { className: 'mp_cardHead' },
-              h('h3', { className: 'mp_cardTitle' }, t('mergeTitle')),
-              h('p', { className: 'mp_hint' }, t('mergeHint')),
-            ),
-            mergedGroups.length === 0
-              ? h('p', { className: 'mp_hint' }, t('mergeEmpty'))
-              : mergedGroups.map((group, position) =>
-                  h(MergedGroupRow, {
-                    key: `merge-${position}`,
-                    index: position,
-                    group,
-                    t,
-                    disabled: controlsDisabled,
-                    onChange: (patch) => replaceMergedGroup(position, patch),
-                    onRemove: () => replaceMergedGroup(position, null),
-                  }),
-                ),
-            h(
-              'div',
-              { className: 'mp_mergeActions' },
-              h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'mp_btn',
-                  disabled: controlsDisabled,
-                  onClick: () => replaceMergedGroup(mergedGroups.length, { id: '', name: '', models: [], merge: true }),
-                },
-                t('mergeAdd'),
-              ),
-              h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'mp_btn mp_btnPrimary',
-                  disabled: controlsDisabled || mergedGroupsDirty !== true,
-                  onClick: () => {
-                    void saveMergedGroups();
-                  },
-                },
-                t('mergeSave'),
-              ),
-            ),
-          ),
-
-          h(
-            'section',
-            { className: 'mp_card' },
-            h(
-              'div',
-              { className: 'mp_cardHead' },
-              h('h3', { className: 'mp_cardTitle' }, t('poolTitle')),
-              h('p', { className: 'mp_hint' }, t('poolSummary', { models: models.length, providers: allProviders.size })),
-            ),
-            models.length === 0
-              ? null
-              : h(
-                  'div',
-                  { className: 'mp_thead mp_grid' },
-                  h('span', null, t('colModel')),
-                  h('span', { className: 'mp_num' }, t('colProviders')),
-                  h('span', { className: 'mp_num' }, t('colDepths')),
-                  h('span', null, t('colState')),
-                  h('span', { 'aria-hidden': 'true' }),
-                ),
-            models.length === 0
-              ? h('p', { className: 'mp_empty' }, emptyText)
-              : h(
-                  'ul',
-                  { className: 'mp_models' },
-                  models.map((model, position) => {
-                    // Row identity is positional: two models may share an id in
-                    // a malformed snapshot, and the disclosure must not follow.
-                    const rowKey = `${String(model && model.id)}-${position}`;
-                    return h(ModelRow, {
-                      key: rowKey,
-                      rowKey,
-                      model,
-                      index,
-                      t,
-                      now,
-                      expanded: expanded.has(rowKey),
-                      onToggle: () => toggle(rowKey),
-                    });
-                  }),
-                ),
-          ),
-
-          failures.length > 0
-            ? h(
                 'section',
-                { className: 'mp_card' },
+                { className: 'mp_card', 'data-card': 'routing' },
                 h(
                   'div',
                   { className: 'mp_cardHead' },
-                  h('h3', { className: 'mp_cardTitle' }, t('failuresTitle')),
-                  h('p', { className: 'mp_hint' }, t('failuresHint')),
+                  h(
+                    'div',
+                    { className: 'mp_cardHeadText' },
+                    h('h3', { className: 'mp_cardTitle' }, t('routingTitle')),
+                    h('p', { className: 'mp_hint' }, t('routingHint')),
+                  ),
+                  h('span', { className: 'mp_badge' }, t('strategy.' + strategy)),
+                ),
+                subBlock('strategy', t('strategyTitle'), [
+                  h(
+                    'select',
+                    {
+                      className: 'mp_control mp_select',
+                      value: strategy,
+                      disabled: controlsDisabled,
+                      'aria-label': t('strategyTitle'),
+                      onChange: (event) => {
+                        void writeField('strategy', event.target.value);
+                      },
+                    },
+                    STRATEGIES.map((id) => h('option', { key: id, value: id }, t('strategy.' + id))),
+                  ),
+                  h('p', { className: 'mp_hint' }, t('strategy.' + strategy + '.desc')),
+                ]),
+                subBlock('failover', t('routingFailoverTitle'), [
+                  h(
+                    'div',
+                    { className: 'mp_checks' },
+                    h(CheckField, {
+                      id: uid + '-fallback',
+                      checked: fallback,
+                      disabled: controlsDisabled,
+                      label: t('fallback'),
+                      hint: t('fallbackHint'),
+                      onChange: (next) => {
+                        void writeField('fallback', next);
+                      },
+                    }),
+                    h(CheckField, {
+                      id: uid + '-skip-unavailable',
+                      checked: skipUnavailable,
+                      disabled: controlsDisabled,
+                      label: t('skipUnavailable'),
+                      hint: t('skipUnavailableHint'),
+                      onChange: (next) => {
+                        void writeField('skipUnavailable', next);
+                      },
+                    }),
+                    h(CheckField, {
+                      id: uid + '-sticky',
+                      checked: sticky,
+                      disabled: controlsDisabled,
+                      label: t('sticky'),
+                      hint: t('stickyHint'),
+                      onChange: (next) => {
+                        void writeField('sticky', next);
+                      },
+                    }),
+                  ),
+                  h(
+                    'div',
+                    { className: 'mp_formGrid' },
+                    h(NumberField, {
+                      id: uid + '-cooldown',
+                      label: t('cooldownMs'),
+                      hint: t('cooldownMsHint'),
+                      value: cooldownMs,
+                      min: 0,
+                      max: 3600000,
+                      step: 1000,
+                      disabled: controlsDisabled,
+                      onCommit: (next) => {
+                        void writeField('cooldownMs', next);
+                      },
+                      t,
+                    }),
+                    h(NumberField, {
+                      id: uid + '-max-attempts',
+                      label: t('maxAttempts'),
+                      hint: t('maxAttemptsHint'),
+                      value: maxAttempts,
+                      min: 1,
+                      max: 20,
+                      step: 1,
+                      disabled: controlsDisabled,
+                      onCommit: (next) => {
+                        void writeField('maxAttempts', next);
+                      },
+                      t,
+                    }),
+                  ),
+                ]),
+              ),
+
+              // ── peak / idle schedule: a switch, then everything it turns on ──
+              h(
+                'section',
+                { className: 'mp_card', 'data-card': 'peak' },
+                h(
+                  'div',
+                  { className: 'mp_cardHead' },
+                  h(
+                    'div',
+                    { className: 'mp_cardHeadText' },
+                    h('h3', { className: 'mp_cardTitle' }, t('peakTitle')),
+                    h('p', { className: 'mp_hint' }, t('peakHint')),
+                  ),
+                  h(
+                    'span',
+                    {
+                      className: peakEnabled ? 'mp_badge mp_badge_ok' : 'mp_badge mp_badge_off',
+                      'data-peak-state': peakEnabled ? 'on' : 'off',
+                    },
+                    peakEnabled ? t('peakStateOn') : t('peakStateOff'),
+                  ),
                 ),
                 h(
                   'div',
-                  { className: 'mp_failures' },
-                  failures.map((failure, position) =>
-                    h(
-                      'p',
-                      { className: 'mp_failure', key: `${String(failure && failure.provider)}-${position}` },
-                      `${String(failure && failure.name ? failure.name : failure && failure.provider ? failure.provider : '')}: ${String(failure && failure.message ? failure.message : '')}`,
+                  { className: 'mp_checks' },
+                  h(CheckField, {
+                    id: uid + '-peak-enabled',
+                    checked: peakEnabled,
+                    disabled: controlsDisabled,
+                    label: t('peakEnabled'),
+                    hint: t('peakEnabledHint'),
+                    onChange: (next) => {
+                      void writeField('peakEnabled', next);
+                    },
+                  }),
+                ),
+                // Off means the schedule no longer exists in the routing
+                // decision, so every control that describes it is hidden
+                // rather than left on screen as a dead input.
+                peakEnabled === false
+                  ? h('p', { className: 'mp_hint', 'data-peak-off': 'true' }, t('peakNowDisabled'))
+                  : h(
+                      React.Fragment,
+                      null,
+                      subBlock('peak-live', t('peakLiveTitle'), [h(PeriodSummary, { period, t })]),
+                      subBlock('peak-schedule', t('peakScheduleTitle'), [
+                        h(
+                          'div',
+                          { className: 'mp_periodGrid' },
+                          h(TextField, {
+                            id: uid + '-peak-tz',
+                            label: t('peakTimeZone'),
+                            hint: t('peakTimeZoneHint'),
+                            value: peakTimeZone,
+                            disabled: controlsDisabled,
+                            placeholder: 'Asia/Shanghai',
+                            onCommit: (next) => {
+                              void writeField('peakTimeZone', next);
+                            },
+                          }),
+                          h(WeekdayField, {
+                            idPrefix: uid + '-peak-day',
+                            label: t('peakWeekdays'),
+                            hint: t('peakWeekdaysHint'),
+                            value: peakWeekdays,
+                            disabled: controlsDisabled,
+                            onChange: (next) => {
+                              void writeField('peakWeekdays', next);
+                            },
+                            t,
+                          }),
+                        ),
+                        h(ListField, {
+                          id: uid + '-peak-windows',
+                          label: t('peakWindows'),
+                          hint: t('peakWindowsHint'),
+                          value: peakWindows,
+                          rows: Math.min(5, Math.max(2, peakWindows.length)),
+                          disabled: controlsDisabled,
+                          placeholder: '09:00-12:00',
+                          onCommit: (next) => {
+                            void writeField('peakWindows', next);
+                          },
+                        }),
+                      ]),
+                      // The statutory calendar is fetched, never typed: the
+                      // block reports it read-only and the only control is a
+                      // manual refetch. With automatic sync off there is no
+                      // fetched data to report, so the block itself is hidden
+                      // and only the manual lists remain.
+                      subBlock('peak-holiday', t('peakHolidayTitle'), [
+                        h(
+                          'div',
+                          { className: 'mp_checks' },
+                          h(CheckField, {
+                            id: uid + '-holiday-sync',
+                            checked: holidaySync,
+                            disabled: controlsDisabled,
+                            label: t('holidaySync'),
+                            hint: t('holidaySyncHint'),
+                            onChange: (next) => {
+                              void writeField('holidaySync', next);
+                            },
+                          }),
+                        ),
+                        holidaySync
+                          ? h(HolidayCalendar, {
+                              calendar,
+                              updateDays: holidayUpdateDays,
+                              busy: calendarBusy,
+                              t,
+                              disabled: controlsDisabled,
+                              onSync: () => {
+                                void syncCalendar();
+                              },
+                            })
+                          : h('p', { className: 'mp_hint', 'data-calendar-off': 'true' }, t('peakHolidayOffHint')),
+                        h(ListField, {
+                          id: uid + '-peak-makeup',
+                          label: t('peakMakeupWorkdays'),
+                          hint: t('peakMakeupWorkdaysHint'),
+                          value: peakMakeupWorkdays,
+                          rows: Math.min(8, Math.max(3, peakMakeupWorkdays.length)),
+                          disabled: controlsDisabled,
+                          placeholder: '2026-10-10',
+                          onCommit: (next) => {
+                            void writeField('peakMakeupWorkdays', next);
+                          },
+                        }),
+                        // A one-off correction layered on top of the fetch.
+                        // Folded by default: the normal path must stay "not
+                        // configured by hand".
+                        h(
+                          'details',
+                          { className: 'mp_details' },
+                          h('summary', { className: 'mp_summary' }, t('holidayAdvanced')),
+                          h(ListField, {
+                            id: uid + '-holiday-override',
+                            label: t('holidayOverride'),
+                            hint: t('holidayOverrideHint'),
+                            value: holidayOverride,
+                            rows: Math.min(5, Math.max(2, holidayOverride.length)),
+                            disabled: controlsDisabled,
+                            placeholder: '2026-10-01',
+                            onCommit: (next) => {
+                              void writeField('holidayOverride', next);
+                            },
+                          }),
+                        ),
+                      ]),
+                      subBlock('peak-order', t('peakOrderTitle'), [
+                        h(
+                          'div',
+                          { className: 'mp_periodGrid' },
+                          h(PeriodOrderList, {
+                            field: 'peakProviderOrder',
+                            title: t('peakPeakOrder'),
+                            hint: t('peakPeakOrderHint'),
+                            ranking: peakProviderOrder,
+                            providers: orderableProviders,
+                            t,
+                            disabled: controlsDisabled,
+                            onSave: (rows, done) => savePeriodOrder('peakProviderOrder', rows, done),
+                          }),
+                          h(PeriodOrderList, {
+                            field: 'offPeakProviderOrder',
+                            title: t('peakOffPeakOrder'),
+                            hint: t('peakOffPeakOrderHint'),
+                            ranking: offPeakProviderOrder,
+                            providers: orderableProviders,
+                            t,
+                            disabled: controlsDisabled,
+                            onSave: (rows, done) => savePeriodOrder('offPeakProviderOrder', rows, done),
+                          }),
+                        ),
+                      ]),
                     ),
+              ),
+
+              h(
+                'section',
+                { className: 'mp_card', 'data-card': 'priority' },
+                h(
+                  'div',
+                  { className: 'mp_cardHead' },
+                  h(
+                    'div',
+                    { className: 'mp_cardHeadText' },
+                    h('h3', { className: 'mp_cardTitle' }, t('priorityTitle')),
+                    h('p', { className: 'mp_hint' }, t('priorityHint')),
                   ),
                 ),
-              )
-            : null,
+                strategy === 'priority' ? null : h('p', { className: 'mp_hint' }, t('priorityStrategyHint')),
+                shownOrder.length === 0
+                  ? h('p', { className: 'mp_hint' }, t('priorityEmpty'))
+                  : h('ul', { className: 'mp_prioList' }, shownOrder.map((provider, position) =>
+                      h(ProviderPriorityRow, {
+                        key: 'prio-' + String(provider.id),
+                        index: position,
+                        value: provider.id,
+                        name: provider.name,
+                        total: shownOrder.length,
+                        known: allProviders,
+                        t,
+                        disabled: controlsDisabled,
+                        onMove: moveProviderOrder,
+                        onRemove: removeProviderOrder,
+                      }),
+                    )),
+                h(
+                  'div',
+                  { className: 'mp_mergeActions' },
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'mp_btn',
+                      disabled: controlsDisabled || orderDirty !== true,
+                      onClick: () => {
+                        // An empty ranking *is* registration order: shownOrder
+                        // appends every pool provider the ranking omits. Saving
+                        // this stores [], which is exactly the unconfigured state.
+                        setOrderDraft([]);
+                      },
+                    },
+                    t('priorityReset'),
+                  ),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'mp_btn mp_btnPrimary',
+                      disabled: controlsDisabled || orderDirty !== true,
+                      onClick: () => {
+                        void saveProviderOrder();
+                      },
+                    },
+                    t('prioritySave'),
+                  ),
+                ),
+              ),
+            ),
 
+            h(
+              'div',
+              { className: 'mp_group', 'data-group': 'pool' },
+              groupHead(t('groupPool')),
+              h(
+                'section',
+                { className: 'mp_card', 'data-card': 'merge' },
+                h(
+                  'div',
+                  { className: 'mp_cardHead' },
+                  h(
+                    'div',
+                    { className: 'mp_cardHeadText' },
+                    h('h3', { className: 'mp_cardTitle' }, t('mergeTitle')),
+                    h('p', { className: 'mp_hint' }, t('mergeHint')),
+                  ),
+                ),
+                mergedGroups.length === 0
+                  ? h('p', { className: 'mp_hint' }, t('mergeEmpty'))
+                  : mergedGroups.map((group, position) =>
+                      h(MergedGroupRow, {
+                        key: 'merge-' + position,
+                        index: position,
+                        group,
+                        t,
+                        disabled: controlsDisabled,
+                        onChange: (patch) => replaceMergedGroup(position, patch),
+                        onRemove: () => replaceMergedGroup(position, null),
+                      }),
+                    ),
+                h(
+                  'div',
+                  { className: 'mp_mergeActions' },
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'mp_btn',
+                      disabled: controlsDisabled,
+                      onClick: () => replaceMergedGroup(mergedGroups.length, { id: '', name: '', models: [], merge: true }),
+                    },
+                    t('mergeAdd'),
+                  ),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'mp_btn mp_btnPrimary',
+                      disabled: controlsDisabled || mergedGroupsDirty !== true,
+                      onClick: () => {
+                        void saveMergedGroups();
+                      },
+                    },
+                    t('mergeSave'),
+                  ),
+                ),
+              ),
+              h(
+                'section',
+                { className: 'mp_card', 'data-card': 'pool' },
+                h(
+                  'div',
+                  { className: 'mp_cardHead' },
+                  h(
+                    'div',
+                    { className: 'mp_cardHeadText' },
+                    h('h3', { className: 'mp_cardTitle' }, t('poolTitle')),
+                    h('p', { className: 'mp_hint' }, t('poolSummary', { models: models.length, providers: allProviders.size })),
+                  ),
+                ),
+                models.length === 0
+                  ? null
+                  : h(
+                      'div',
+                      { className: 'mp_thead mp_grid' },
+                      h('span', null, t('colModel')),
+                      h('span', { className: 'mp_num' }, t('colProviders')),
+                      h('span', { className: 'mp_num' }, t('colDepths')),
+                      h('span', null, t('colState')),
+                      h('span', { 'aria-hidden': 'true' }),
+                    ),
+                models.length === 0
+                  ? h('p', { className: 'mp_empty' }, emptyText)
+                  : h(
+                      'ul',
+                      { className: 'mp_models' },
+                      models.map((model, position) => {
+                        // Row identity is positional: two models may share an id
+                        // in a malformed snapshot, and the disclosure must not
+                        // follow.
+                        const rowKey = String(model && model.id) + '-' + position;
+                        return h(ModelRow, {
+                          key: rowKey,
+                          rowKey,
+                          model,
+                          index,
+                          t,
+                          now,
+                          expanded: expanded.has(rowKey),
+                          onToggle: () => toggle(rowKey),
+                        });
+                      }),
+                    ),
+              ),
+            ),
+
+            failures.length > 0
+              ? h(
+                  'div',
+                  { className: 'mp_group', 'data-group': 'diagnostics' },
+                  groupHead(t('groupDiagnostics')),
+                  h(
+                    'section',
+                    { className: 'mp_card', 'data-card': 'failures' },
+                    h(
+                      'div',
+                      { className: 'mp_cardHead' },
+                      h(
+                        'div',
+                        { className: 'mp_cardHeadText' },
+                        h('h3', { className: 'mp_cardTitle' }, t('failuresTitle')),
+                        h('p', { className: 'mp_hint' }, t('failuresHint')),
+                      ),
+                    ),
+                    h(
+                      'div',
+                      { className: 'mp_failures' },
+                      failures.map((failure, position) =>
+                        h(
+                          'p',
+                          { className: 'mp_failure', key: String(failure && failure.provider) + '-' + position },
+                          String(failure && failure.name ? failure.name : failure && failure.provider ? failure.provider : '') + ': ' + String(failure && failure.message ? failure.message : ''),
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              : null,
+          ),
           h(
             'div',
             { className: 'mp_meta' },

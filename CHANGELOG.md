@@ -7,6 +7,65 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-13
+
+This release makes the pool's advertised context window follow the route the next call
+would actually start on, hardens cold-start catalog refresh, completes the adapter surface
+so compaction and the context meter keep working, and regroups the Settings page by function
+with feature-gated sections.
+
+### Added
+
+- Route rows in Settings now keep the provider's full last-error text beside the short
+  failure code. The reason line and the state badge expose it as a native tooltip — local
+  timestamp, code and complete message — and the text and timestamp survive a recovery, when
+  the code itself clears.
+
+### Fixed
+
+- Pooled models no longer derive their advertised context window from their smallest
+  candidate. The advertised window is now the real window of the route the next call would
+  start on, resolved from the live cooldown gate, peak/idle ranking and strategy. The Host
+  prices compaction and the context meter from this one number, so the old minimum made a
+  1M-token route compact at a 200K sibling's threshold even when the next call would run on
+  the 1M route.
+- A cold start could miss providers that registered after the first catalog read began:
+  refresh requests arriving while a read was in flight were merged into it and dropped. A
+  coalescing queue now reruns once after any mid-read request, and a pass with failed
+  providers is retried after 500 ms / 1.5 s / 4 s (at most three times, reset by a clean pass
+  or an explicit refresh), so a transient startup listing failure no longer hides a provider
+  until a manual refresh.
+- The pool route now implements the whole `LlmAdapter` surface. It was missing
+  `imageRequestPricing` and `imageRequestTarget`, and the runtime calls both without an
+  optional guard, so `dsh-token-meter.measure()` threw `TypeError` on every step. That
+  silently disabled pressure compaction, made `/compact` fail with
+  `...adapter.imageRequestPricing is not a function`, and prevented
+  `CONTEXT_WINDOW_EXCEEDED` recovery — a long session grew until the provider rejected the
+  request. Both methods now delegate to the route the next call would start on.
+- The same route now advertises the routed adapter's `defaultMaxTokens`, and every failover
+  attempt is capped at its own candidate's output default. Compaction reserves that budget
+  against the context window again instead of reserving zero while the DeepSeek adapters
+  still materialized their own 256e3 completion cap, which left the prompt free to grow past
+  the real prompt ceiling.
+
+### Changed
+
+- The Settings page is now laid out as functional groups instead of a flat run of cards:
+  routing (strategy and failover together), the peak/idle schedule, provider priority,
+  pool composition (merged groups and the pool inventory) and runtime diagnostics. A
+  switch that is off hides the settings that only describe it — turning the peak/idle
+  schedule off removes the time zone, windows, weekdays, holiday calendar, make-up dates
+  and period rankings from the page; turning automatic holiday sync off removes the
+  fetched-calendar panel and leaves the manual date lists in place. Manual corrections stay
+  folded behind a disclosure.
+- That window is resolved on every metadata read, so a `providerOrder` edit, a peak/idle
+  boundary or a route entering cooldown is reflected without a restart. A preferred route
+  that declares no window falls back to the first priority-ordered candidate that does;
+  per-route windows still appear in Settings.
+- `CONTEXT_WINDOW_EXCEEDED` no longer counts as a health failure: a failover attempt that
+  does not fit a smaller route is a request-size mismatch, not an unavailable provider, and
+  the pool tries the next candidate.
+
 ## [0.1.1] - 2026-11-03
 
 Release pipeline only — the plugin's behaviour is unchanged from 0.1.0.
@@ -85,5 +144,7 @@ a concrete provider, with failover, thinking-depth selection and unavailable-rou
   — tag-driven release process and the one-time `NPM_TOKEN` setup.
 - Simplified Chinese translations of the README and both guides.
 
-[Unreleased]: https://github.com/BruceZhang1993/dsh-model-pool/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/BruceZhang1993/dsh-model-pool/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/BruceZhang1993/dsh-model-pool/releases/tag/v0.2.0
+[0.1.1]: https://github.com/BruceZhang1993/dsh-model-pool/releases/tag/v0.1.1
 [0.1.0]: https://github.com/BruceZhang1993/dsh-model-pool/releases/tag/v0.1.0

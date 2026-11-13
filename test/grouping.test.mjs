@@ -198,7 +198,7 @@ test("defaultEffort is omitted when no candidate declares one", () => {
 	assert.deepEqual(snapshot.models[0].reasoning.efforts.map((effort) => effort.id), ["low", "high"]);
 });
 
-test("contextWindow is the minimum across candidates", () => {
+test("contextWindow follows the preferred candidate, not the minimum", () => {
 	const snapshot = buildPoolSnapshot({
 		providers: [
 			{ id: "a", models: [{ id: "m", name: "M", contextWindow: 200_000 }] },
@@ -206,7 +206,55 @@ test("contextWindow is the minimum across candidates", () => {
 			{ id: "c", models: [{ id: "m", name: "M" }] },
 		],
 	});
-	assert.equal(snapshot.models[0].contextWindow, 32_000);
+	// Priority order puts "a" first, so the pool advertises its real 200K window.
+	// The old minimum made a 1M-token route compact at a 200K sibling's threshold.
+	assert.equal(snapshot.models[0].contextWindow, 200_000);
+});
+
+test("contextWindow follows providerOrder", () => {
+	const snapshot = buildPoolSnapshot({
+		providers: [
+			{ id: "a", models: [{ id: "m", name: "M", contextWindow: 200_000 }] },
+			{ id: "b", models: [{ id: "m", name: "M", contextWindow: 1_000_000 }] },
+		],
+		providerOrder: ["b"],
+	});
+	assert.equal(snapshot.models[0].contextWindow, 1_000_000);
+});
+
+test("contextWindow skips a preferred candidate that declares none", () => {
+	const snapshot = buildPoolSnapshot({
+		providers: [
+			{ id: "a", models: [{ id: "m", name: "M" }] },
+			{ id: "b", models: [{ id: "m", name: "M", contextWindow: 128_000 }] },
+		],
+	});
+	assert.equal(snapshot.models[0].contextWindow, 128_000);
+});
+
+test("defaultMaxTokens follows the preferred candidate and stays per route", () => {
+	const snapshot = buildPoolSnapshot({
+		providers: [
+			{ id: "a", models: [{ id: "m", name: "M", defaultMaxTokens: 128_000 }] },
+			{ id: "b", models: [{ id: "m", name: "M", defaultMaxTokens: 256_000 }] },
+		],
+	});
+	const pool = snapshot.models[0];
+	// The Host reserves the pool's one value; the router caps each attempt at the
+	// concrete route's own value.
+	assert.equal(pool.defaultMaxTokens, 128_000);
+	assert.deepEqual(pool.routes.map((route) => route.defaultMaxTokens), [128_000, 256_000]);
+});
+
+test("defaultMaxTokens skips a preferred candidate that declares none", () => {
+	const snapshot = buildPoolSnapshot({
+		providers: [
+			{ id: "a", models: [{ id: "m", name: "M" }] },
+			{ id: "b", models: [{ id: "m", name: "M", defaultMaxTokens: 256_000 }] },
+		],
+	});
+	assert.equal(snapshot.models[0].defaultMaxTokens, 256_000);
+	assert.equal(snapshot.models[0].routes[0].defaultMaxTokens, undefined);
 });
 
 test("manual groups collect routes by concrete or normalized id", () => {
@@ -429,7 +477,7 @@ test("a group with no matching routes is dropped", () => {
 	assert.deepEqual(models.map((model) => model.id), ["one"]);
 });
 
-test("a merged group inherits the union of thinking depths and the minimum context", () => {
+test("a merged group inherits the union of thinking depths and the preferred context", () => {
 	const providers = [
 		{ id: "a", name: "A", models: [{ id: "m-one", name: "M1", reasoning: { efforts: [{ id: "low", name: "Low" }] }, contextWindow: 128000 }] },
 		{ id: "b", name: "B", models: [{ id: "m-two", name: "M2", reasoning: { efforts: [{ id: "high", name: "High" }], defaultEffort: "high" }, contextWindow: 64000 }] },
@@ -440,7 +488,9 @@ test("a merged group inherits the union of thinking depths and the minimum conte
 	});
 	assert.equal(models.length, 1);
 	assert.deepEqual(models[0].reasoning.efforts.map((effort) => effort.id), ["low", "high"]);
-	assert.equal(models[0].contextWindow, 64000);
+	// The group's first (priority-ordered) route declares 128K; it is the one the
+	// router would start on, so it is the window the group advertises.
+	assert.equal(models[0].contextWindow, 128000);
 });
 
 // ── providerOrder: manual priority ──────────────────────────────────────────

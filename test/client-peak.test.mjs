@@ -84,9 +84,10 @@ const CALENDAR = {
  * @param {object} periodOverride - members merged over PEAK_PERIOD; `null` omits period.
  * @param {object} formOverride - members merged over FORM_VALUE.
  * @param {object|null} calendarOverride - members merged over CALENDAR; `null` omits it.
+ * @param {object[]} healthEntries - route health records the page reads instead of an empty list.
  * @returns {Promise<object>} the mounted page helpers.
  */
-async function mount(periodOverride, formOverride, calendarOverride) {
+async function mount(periodOverride, formOverride, calendarOverride, healthEntries = []) {
 	const period = periodOverride === null ? undefined : { ...PEAK_PERIOD, ...(periodOverride ?? {}) };
 	const calendar = calendarOverride === null ? undefined : { ...CALENDAR, ...(calendarOverride ?? {}) };
 	const formValue = { ...FORM_VALUE, ...(formOverride ?? {}) };
@@ -113,7 +114,7 @@ async function mount(periodOverride, formOverride, calendarOverride) {
 	};
 	const payload = {
 		snapshot,
-		health: { entries: [] },
+		health: { entries: healthEntries },
 		config: formValue,
 		...(period === undefined ? {} : { period }),
 		...(calendar === undefined ? {} : { calendar }),
@@ -671,4 +672,172 @@ test('the peak cards styles use theme tokens only', async () => {
 		assert.doesNotMatch(rule[2], /#[0-9a-fA-F]{3,8}\b/, `${rule[1]} carries no literal hex colour`);
 		assert.doesNotMatch(rule[2], /:\s*(?:red|green|blue|black|white|gray|grey)\b/, `${rule[1]} carries no named colour`);
 	}
+});
+
+// ── route health: the last failure is readable on hover ─────────────────────
+// The visible line keeps the short code the registry reports (QUOTA, ECONNRESET…).
+// That is enough to notice an outage but not to diagnose one, so the full provider
+// text and its timestamp ride a native tooltip, and they survive a later recovery
+// when the reason line itself is gone.
+
+/** One health record for the shared 'm' route on a provider. */
+function routeHealth(overrides = {}) {
+	return {
+		provider: 'deepseek-account',
+		model: 'm',
+		state: 'unavailable',
+		failures: 2,
+		uses: 2,
+		lastErrorAt: Date.UTC(2026, 9, 29, 2, 10),
+		cooldownUntil: Date.now() + 60_000,
+		reason: 'QUOTA',
+		message: '402: insufficient balance (quota exhausted for this billing period)',
+		...overrides,
+	};
+}
+
+/** Expand the only pool model so its candidate routes render. */
+function expandModel(page) {
+	const row = page.collect((node) => node.props && node.props.className === 'mp_row mp_grid')[0];
+	assert.ok(row !== undefined, 'the pool model row is rendered');
+	row.props.onClick();
+}
+
+test('an unavailable route shows its full last failure on hover', async () => {
+	const page = await mount(undefined, undefined, undefined, [routeHealth()]);
+	expandModel(page);
+	const reasons = page.collect((node) => node.props && node.props.className === 'mp_routeReason');
+	assert.equal(reasons.length, 1, 'only the route with an error carries a reason line');
+	assert.match(page.text(reasons[0]), /reason\(QUOTA\)/, 'the short code stays visible');
+	const title = String(reasons[0].props.title);
+	assert.match(title, /lastErrorWhen/, 'the tooltip names when it happened');
+	assert.match(title, /reason\(QUOTA\)/, 'the tooltip repeats the short code');
+	assert.match(title, /insufficient balance/, 'the provider text travels in full');
+});
+
+test('a recovered route still exposes the last failure on its state badge', async () => {
+	const page = await mount(undefined, undefined, undefined, [
+		routeHealth({ state: 'ok', failures: 0, successes: 4, cooldownUntil: undefined, reason: undefined }),
+	]);
+	expandModel(page);
+	assert.equal(
+		page.collect((node) => node.props && node.props.className === 'mp_routeReason').length,
+		0,
+		'no current outage, so no visible reason line',
+	);
+	const badges = page.collect((node) => node.props && node.props.className === 'mp_routeState');
+	const withTitle = badges.filter((node) => typeof node.props.title === 'string' && node.props.title !== '');
+	assert.equal(withTitle.length, 1, 'the recovered route keeps its last failure reachable');
+	const title = withTitle[0].props.title;
+	assert.match(title, /lastErrorWhen/);
+	assert.match(title, /insufficient balance/);
+});
+
+test('the last-error tooltip key exists in both dictionaries', () => {
+	const en = source.slice(source.indexOf('const EN = {'), source.indexOf('const ZH = {'));
+	const zh = source.slice(source.indexOf('const ZH = {'), source.indexOf('// ── page styles'));
+	assert.ok(en.includes('lastErrorWhen:'), 'EN carries lastErrorWhen');
+	assert.ok(zh.includes('lastErrorWhen:'), 'ZH carries lastErrorWhen');
+});
+
+// ── functional grouping and feature gating ──────────────────────────────────
+// The page is laid out as functional groups, and a feature that is switched
+// off hides the settings that only describe it instead of leaving dead inputs
+// on screen. The peak/idle schedule is the reference case: turning it off makes
+// the time zone, windows, calendar and period rankings disappear.
+
+test('the cards are grouped by function and keep their order', async () => {
+	const page = await mount();
+	const groups = page.collect((node) => node.props && node.props['data-group'] !== undefined);
+	assert.deepEqual(groups.map((node) => node.props['data-group']), ['routing', 'pool'], 'two groups render without catalog failures');
+	assert.match(page.text(groups[0]), /groupRouting/, 'the routing group is labelled');
+	assert.match(page.text(groups[1]), /groupPool/, 'the pool group is labelled');
+	// Grouping must not reshuffle the cards: the peak card still precedes the
+	// provider-priority card (an earlier feedback item), and the routing card
+	// opens the page.
+	const cards = page.collect((node) => node.type === 'section' && node.props && node.props['data-card'] !== undefined);
+	assert.deepEqual(cards.map((node) => node.props['data-card']), ['routing', 'peak', 'priority', 'merge', 'pool']);
+});
+
+test('the routing card keeps strategy and failover together', async () => {
+	const page = await mount();
+	const routing = page.collect((node) => node.props && node.props['data-card'] === 'routing')[0];
+	assert.ok(routing, 'the routing card renders');
+	const rendered = page.text(routing);
+	assert.match(rendered, /routingTitle/, 'the block has its own title');
+	assert.match(rendered, /routingFailoverTitle/, 'failover is a subdivision of the same block');
+	assert.match(rendered, /strategyTitle/, 'the strategy picker lives in it');
+	assert.match(rendered, /fallback/, 'failover controls live in it');
+	assert.match(rendered, /cooldownMs/, 'the cooldown field lives in it');
+});
+
+test('switching the period feature off hides every related setting', async () => {
+	const page = await mount({}, { peakEnabled: false });
+	const card = page.card();
+	assert.ok(card, 'the peak card remains so the switch can be turned back on');
+	const rendered = page.text(card);
+	assert.match(rendered, /peakEnabled/, 'the master switch stays visible');
+	assert.match(rendered, /peakNowDisabled/, 'the off state explains where the settings went');
+	assert.doesNotMatch(rendered, /peakStateOn/, 'the header badge says off');
+	assert.match(rendered, /peakStateOff/, 'the header badge says off');
+	assert.equal(
+		page.collect((node) => node.props && node.props['data-period'] !== undefined).length,
+		0,
+		'no live period badge is rendered',
+	);
+	assert.equal(
+		page.collect((node) => node.props && node.props['data-block'] !== undefined && /^peak-/.test(node.props['data-block'])).length,
+		0,
+		'no schedule, holiday or ranking subdivisions render',
+	);
+	assert.equal(
+		page.collect((node) => node.props && node.props['data-calendar'] !== undefined).length,
+		0,
+		'the fetched calendar block is hidden',
+	);
+	assert.equal(page.collect((node) => node.type === 'textarea').length, 0, 'no related editor is left on screen');
+	assert.equal(
+		page.collect((node) => node.type === 'button' && String(page.text(node)) === 'holidaySyncNow').length,
+		0,
+		'the manual sync button is hidden',
+	);
+});
+
+test('the advanced manual correction stays folded by default', async () => {
+	const page = await mount();
+	const details = page.collect((node) => node.type === 'details');
+	assert.equal(details.length, 1, 'one disclosure holds the advanced correction');
+	assert.equal(details[0].props.open, undefined, 'it starts closed');
+	assert.match(page.text(details[0]), /holidayAdvanced/, 'its summary names the advanced section');
+});
+
+test('a non-priority strategy explains why the priority list still matters', async () => {
+	const page = await mount({}, { strategy: 'weighted-random' });
+	const priority = page.collect((node) => node.props && node.props['data-card'] === 'priority')[0];
+	assert.ok(priority, 'the priority card still renders');
+	assert.match(page.text(priority), /priorityStrategyHint/, 'the card explains its role under another strategy');
+});
+
+test('turning automatic holiday sync off hides the fetched calendar only', async () => {
+	const page = await mount({}, { holidaySync: false });
+	const rendered = page.text(page.card());
+	assert.match(rendered, /peakHolidayOffHint/, 'the manual-only state is explained');
+	assert.match(rendered, /holidaySync/, 'the switch stays available');
+	assert.match(rendered, /peakMakeupWorkdays/, 'the manual make-up list stays');
+	assert.match(rendered, /holidayOverride/, 'the manual correction stays');
+	assert.equal(
+		page.collect((node) => node.props && node.props['data-calendar'] !== undefined).length,
+		0,
+		'the fetched calendar block is hidden',
+	);
+	assert.equal(
+		page.collect((node) => node.type === 'button' && String(page.text(node)) === 'holidaySyncNow').length,
+		0,
+		'the sync button is hidden with it',
+	);
+	assert.equal(
+		page.collect((node) => node.props && node.props.role === 'alert').length,
+		0,
+		'a sync failure cannot be reported while sync is off',
+	);
 });
