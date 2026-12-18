@@ -7,6 +7,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-18
+
 ### Fixed
 
 - Forwarded pool history now keeps its adapter-native replay identity. Assistant messages
@@ -158,7 +160,8 @@ a concrete provider, with failover, thinking-depth selection and unavailable-rou
   — tag-driven release process and the one-time `NPM_TOKEN` setup.
 - Simplified Chinese translations of the README and both guides.
 
-[Unreleased]: https://github.com/BruceZhang1993/dsh-model-pool/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/BruceZhang1993/dsh-model-pool/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/BruceZhang1993/dsh-model-pool/releases/tag/v0.2.1
 [0.2.0]: https://github.com/BruceZhang1993/dsh-model-pool/releases/tag/v0.2.0
 [0.1.1]: https://github.com/BruceZhang1993/dsh-model-pool/releases/tag/v0.1.1
 [0.1.0]: https://github.com/BruceZhang1993/dsh-model-pool/releases/tag/v0.1.0

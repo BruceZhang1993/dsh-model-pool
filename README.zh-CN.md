@@ -40,7 +40,7 @@ composer picker                     model pool                       concrete pr
 
 ```sh
 dsh plugin --profile web add dsh-model-pool          # latest
-dsh plugin --profile web add dsh-model-pool@0.2.0    # pin a version
+dsh plugin --profile web add dsh-model-pool@0.2.1    # pin a version
 ```
 
 `dsh plugin` 在 profile 目录内委托给 pnpm，并把该 bundle 选入 `dsh.profile.bundles`。之后重启该 profile。

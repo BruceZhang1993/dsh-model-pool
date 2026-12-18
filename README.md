@@ -50,7 +50,7 @@ Restart DSH Desktop afterwards.
 
 ```sh
 dsh plugin --profile web add dsh-model-pool          # latest
-dsh plugin --profile web add dsh-model-pool@0.2.0    # pin a version
+dsh plugin --profile web add dsh-model-pool@0.2.1    # pin a version
 ```
 
 `dsh plugin` delegates to pnpm inside the profile directory and selects the bundle in

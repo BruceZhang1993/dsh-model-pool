@@ -860,4 +860,4 @@ export function apply(ctx, config) {
 }
 
 /** Package version, reported by the settings API. Keep in step with package.json. */
-const VERSION = '0.2.0';
+const VERSION = '0.2.1';
