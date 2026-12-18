@@ -1026,3 +1026,85 @@ test('an ordinary attempt failure is still recorded as a health failure', async 
 	await drain(page.router, { provider: 'model-pool', model: 'pool-model', messages: TEXT_MESSAGES, sessionId: 's1' });
 	assert.deepEqual(failures.map((entry) => entry.code), ['ECONNREFUSED', 'ECONNREFUSED']);
 });
+
+test('a pooled call forwards history re-stamped with the concrete replay owner', async () => {
+	const sent = [];
+	const router = makeRouter({
+		stream: async function* (options) {
+			sent.push(options);
+			yield { type: 'finish', reason: { kind: 'stop' } };
+		},
+	});
+	const replay = {
+		response: {
+			kind: 'pi-ai', version: 2, api: 'openai-completions', provider: 'A', model: 'm-a', stopReason: 'toolUse',
+		},
+		blocks: [{ type: 'reasoning', thinkingSignature: 'reasoning_content' }],
+	};
+	const history = [{
+		role: 'assistant',
+		content: [{ type: 'reasoning', text: 'thought' }],
+		source: { kind: 'model', provider: 'model-pool', model: 'pool-model', replayState: replay },
+	}];
+	await drain(router, { provider: 'model-pool', model: 'pool-model', messages: history, sessionId: 's1' });
+	assert.equal(sent[0].provider, 'A');
+	assert.notEqual(sent[0].messages, history, 'the concrete request gets a rewritten copy');
+	assert.equal(sent[0].messages[0].source.provider, 'A');
+	assert.equal(sent[0].messages[0].source.model, 'm-a');
+	assert.equal(sent[0].messages[0].source.replayState, replay);
+	assert.equal(history[0].source.provider, 'model-pool', 'the caller messages stay untouched');
+});
+
+test('a failover attempt rewrites history for its own concrete route without mutating the original', async () => {
+	const sent = [];
+	const router = makeRouter({
+		stream: async function* (options) {
+			sent.push({ provider: options.provider, message: options.messages[0] });
+			if (options.provider === 'A') {
+				yield { type: 'finish', reason: { kind: 'error', failure: { message: 'down', code: 'ECONNREFUSED' } } };
+				return;
+			}
+			yield { type: 'finish', reason: { kind: 'stop' } };
+		},
+	});
+	const replay = {
+		response: {
+			kind: 'pi-ai', version: 2, api: 'openai-completions', provider: 'A', model: 'm-a', stopReason: 'toolUse',
+		},
+	};
+	const history = [{
+		role: 'assistant',
+		content: [{ type: 'tool-call', id: 'call_1', name: 'bash', arguments: '{}' }],
+		source: { kind: 'model', provider: 'model-pool', model: 'pool-model', replayState: replay },
+	}];
+	await drain(router, { provider: 'model-pool', model: 'pool-model', messages: history, sessionId: 's1' });
+	assert.deepEqual(sent.map((entry) => entry.provider), ['A', 'B']);
+	assert.equal(sent[0].message.source.provider, 'A');
+	assert.equal(sent[1].message.source.provider, 'A', 'the original producer is not reassigned to the failover target');
+	assert.equal(history[0].source.provider, 'model-pool');
+});
+
+test('a request without assistant replay history keeps the same messages array', async () => {
+	const sent = [];
+	const router = makeRouter({
+		stream: async function* (options) {
+			sent.push(options.messages);
+			yield { type: 'finish', reason: { kind: 'stop' } };
+		},
+	});
+	const history = [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }];
+	await drain(router, { provider: 'model-pool', model: 'pool-model', messages: history, sessionId: 's1' });
+	assert.equal(sent[0], history);
+});
+
+test('a request without messages still forwards without adding an empty message list', async () => {
+	const sent = [];
+	const router = makeRouter({
+		stream: async function* (options) {
+			sent.push(options);
+			yield { type: 'finish', reason: { kind: 'stop' } };
+		},
+	});
+	await drain(router, { provider: 'model-pool', model: 'pool-model' });
+	assert.equal(Object.hasOwn(sent[0], 'messages'), false);
+});

@@ -45,7 +45,7 @@ user picks  model-pool / deepseek-v4-pro  (thinking depth: high)
 | `prepareCall(config, signal, configure?)` validates `reasoningEffort` against the route's own model info → `UNSUPPORTED_REASONING_EFFORT` | `:2177-2261` |
 | `streamWithRegistration` = `ctx.waterfall(this, 'llm/stream', options, () => adapterStream(...))` — **a listener may return its own stream and the adapter never runs** | `:2396-2398` |
 | The waterfall runs *before* `adapterStream`, so a listener sees the request **before** file/image/tool projection | `:2396-2398` vs `:2309-2349` |
-| `forAdapter()` strips `replayState` from assistant messages whose historical provider is owned by another adapter — correct for a proxy route | `:2268-2289` |
+| `forAdapter()` strips `replayState` from assistant messages whose historical provider is owned by another adapter. A proxy route therefore has to forward history under the concrete producer identity, or every pooled message loses its adapter-native thinking/continuation metadata | `:2268-2289` |
 | A stream always ends with exactly one terminal `finish` chunk: `{kind:'stop'|'max-tokens'|'error'|'aborted', failure?}` | `dsh-llm/README.md` §Failures |
 | `llm/adapters-updated` is a payload-free `emit` — consumers re-read `listProviders()`/`listModels()` | `cordis_inspect_query Event` |
 | `registerAdapter()` and its disposer commit routes **synchronously** and publish `llm/adapters-updated` inline from `emitAdaptersUpdated()`; a listener attached after that call misses the event (thrown or rejected listeners are logged, not rethrown) | `dsh-llm/lib/index.js:1819-1828`, `:1842-1861`, `:1895-1903` |
@@ -68,6 +68,25 @@ and could drop tool-addition history. The listener intercepts the raw request, s
 The adapter is still registered because it is the only way to make the pool appear in
 `listProviders()` / `listModels()` / `resolveModelInfo()` — i.e. in the picker.
 
+### Replay ownership on forwarded history
+
+The agent loop stamps each assembled assistant message with the provider/model named by
+the outer request. A reply made through the pool is therefore stored with the virtual
+route id (`model-pool`), while its adapter-native replay envelope still names the
+concrete route that produced it. `forAdapter()` keeps replay state only when the
+historical provider and target provider resolve to the same adapter instance, so a
+concrete provider that receives the rewritten request would otherwise lose the thinking
+signatures with which pi-ai and the DeepSeek Messages adapter continue tool rounds.
+
+`lib/replay.js` re-stamps the request-local copy of pooled assistant messages: a pi-ai
+envelope's producer (`response.provider` / `response.model`), or a DeepSeek Messages
+envelope's model when the target route matches it, becomes the source identity. Other
+envelope kinds are left on the virtual identity.
+Messages from another producer keep that producer's identity, so the runtime still strips
+their replay state when a failover crosses adapters. Only request copies change; the
+durable session history keeps its `model-pool` provenance, and a request whose history
+has no attributable replay state reuses its original message array.
+
 ## 2. Modules and ownership
 
 | File | Owner | Responsibility |
@@ -78,6 +97,7 @@ The adapter is still registered because it is the only way to make the pool appe
 | `lib/catalog.js` | Lead | read the live registry into a pool snapshot |
 | `lib/adapter.js` | Lead | `LlmAdapter` subclass for the virtual route |
 | `lib/capabilities.js` | Lead | pure input-modality union, per-request route filter |
+| `lib/replay.js` | Lead | pure replay-owner attribution for forwarded pooled history |
 | `lib/strategies.js` | **pool-logic** | pure candidate ordering per strategy |
 | `lib/health.js` | **pool-logic** | pure availability/cooldown registry |
 | `lib/effort.js` | **pool-logic** | pure reasoning-effort union + rank mapping |

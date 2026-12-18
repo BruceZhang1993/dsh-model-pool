@@ -7,6 +7,20 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Forwarded pool history now keeps its adapter-native replay identity. Assistant messages
+  produced through the virtual route were stored with the pool's provider/model, so DSH's
+  `forAdapter()` stripped every message's `replayState` when the router dispatched the
+  concrete attempt. pi-ai then treated the transcript as foreign, dropped historical
+  thinking blocks and sent only an empty `reasoning_content`, which DeepSeek thinking mode
+  rejects with `The content[].thinking in the thinking mode must be passed back to the API.`
+  Each attempt now re-stamps a request-local copy of pooled assistant messages to the
+  producer recorded in the replay envelope (falling back to the matching route for
+  provider-less DeepSeek Messages envelopes). Cross-provider history keeps its original
+  producer so the runtime still withholds replay state across adapters; durable sessions
+  and the caller's message array are never mutated.
+
 ## [0.2.0] - 2026-11-13
 
 This release makes the pool's advertised context window follow the route the next call
